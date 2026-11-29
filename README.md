@@ -57,6 +57,7 @@ This script will take three optional parameters:
   If you set this to `"local"`, then you can also run a Docker image that you built locally using, e.g., the scripts [`workbuddy_plain_build.sh`](https://thomasweise.github.io/workbuddy_plain/workbuddy_plain_build.sh) and our [`Dockerfile.sh`](https://thomasweise.github.io/workbuddy_plain/Dockerfile).
 
 This script will also create two named docker volumes&nbsp;(`workbuddy_plain_config` and `workbuddy_plain_workspace`) where the persistent configuration and session data of WorkBuddy will be stored.
+This should allow us in theory to migrate to new versions of the image without data loss. 
 
 
 ## 2.2. Run it by Hand from the Shell
@@ -75,13 +76,17 @@ docker run -it --rm \
   --name workbuddy \
   --network host \
   --cap-add SYS_ADMIN \
-  --add-host=update.codebuddy.cn:127.0.0.1 \
-  --add-host=update.workbuddy.cn:127.0.0.1 \
   -e DISPLAY=$DISPLAY \
   -v /tmp/.X11-unix:/tmp/.X11-unix \
   -v /path/to/folder/you/want/to/mount/into/image:/home/user/workbuddy-data \
   "ghcr.io/thomasweise/workbuddy_plain:latest"
 ```
+
+**Notice:** This simple execution command does not take care of storing WorkBuddy's session/history/configuration data in additional volumes.
+These data are stored a writable layer of the container.
+If you move to another version of our images, that data will be lost.
+The scripts should be able to save the data.
+
 
 ## 3. Usage
 After you have started the container as described above, a WorkBuddy window will pop up.

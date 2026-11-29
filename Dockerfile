@@ -7,11 +7,11 @@ ENV LC_ALL=C.UTF-8
 
 COPY resources/start_workbuddy.sh /usr/local/bin/start_workbuddy.sh
 COPY resources/start_session.sh /usr/local/bin/start_session.sh
+COPY resources/workbuddy_cli_sandbox_patch.py /usr/local/bin/workbuddy_cli_sandbox_patch.py
 
 RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     --mount=type=bind,source=firefox.tar.xz,target=/tmp/firefox.tar.xz \
     --mount=type=bind,source=resources/install_dbus.sh,target=/tmp/install_dbus.sh \
-    --mount=type=bind,source=resources/workbuddy_cli_sandbox_patch.py,target=/tmp/workbuddy_cli_sandbox_patch.py \
     --mount=type=bind,source=resources/install_firefox_root.sh,target=/tmp/install_firefox_root.sh \
     --mount=type=bind,source=resources/install_firefox_user.sh,target=/tmp/install_firefox_user.sh \
     --mount=type=bind,source=resources/install_workbuddy.sh,target=/tmp/install_workbuddy.sh \
@@ -33,25 +33,34 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
         libdbus-glib-1-2 \
         fonts-dejavu-core \
         fonts-dejavu-extra \
+        fonts-liberation \
         fonts-noto-cjk \
 		fuse \
         hicolor-icon-theme \
 		libasound2t64 \
+        libatk1.0-0 \
+        libatk-bridge2.0-0 \
         libcanberra-gtk3-module \
+        libcairo2 \
+        libcups2 \
 		libgbm1 \
 		libdrm2 \
 		libfuse2 \
         libgdk-pixbuf-2.0-0 \
         libgdk-pixbuf2.0-bin \
+        libglib2.0-0 \
 		libgtk-3-0 \
 		libnotify4 \
 		libnss3 \
+        libpango-1.0-0 \
         librsvg2-2 \
         librsvg2-common \
 		libsecret-1-0 \
 		libxcb-dri3-0 \
 		libxcomposite1 \
 		libxdamage1 \
+        libxfixes3 \
+        libxkbcommon0 \
 		libxrandr2 \
 		libxss1 \
         libxt6 \
@@ -88,10 +97,14 @@ ENV GDK_BACKEND=x11
 ENV XDG_SESSION_TYPE=x11
 ENV XDG_CURRENT_DESKTOP=GNOME
 ENV GDK_PIXBUF_MODULEDIR=/usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/2.10.0/loaders
+ENV LIBGL_ALWAYS_SOFTWARE=1
+ENV GALLIUM_DRIVER=llvmpipe
+ENV MESA_LOADER_DRIVER_OVERRIDE=swrast
 
 # This is need to allow WorkBuddy to execute commands outside the CLI sandbox.
 # Without this and the patch that we apply to the binaries, you cannot run LEAN
 # or any other tool that reserves (not even allocates) an address space beyond 4GB.
+ENV ENABLE_LINUX_SANDBOX_CLI=0
 ENV WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI=0
 
 CMD [ "/usr/local/bin/start_session.sh" ]

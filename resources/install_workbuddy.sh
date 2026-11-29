@@ -14,6 +14,6 @@ echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Enabling the Chrome Sandbox used by WorkBu
 echo "kernel.unprivileged_userns_clone=1" | tee /etc/sysctl.d/99-userns.conf
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now patching WorkBuddy binary to not use sandbox-cli, because otherwise some tools cannot be used."
-python3 /tmp/workbuddy_cli_sandbox_patch.py
+python3 /usr/local/bin/workbuddy_cli_sandbox_patch.py
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Done installing WorkBuddy."
