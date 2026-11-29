@@ -7,7 +7,6 @@ ENV LC_ALL=C.UTF-8
 
 COPY resources/start_workbuddy.sh /usr/local/bin/start_workbuddy.sh
 COPY resources/start_session.sh /usr/local/bin/start_session.sh
-COPY resources/workbuddy_cli_sandbox_patch.py /usr/local/bin/workbuddy_cli_sandbox_patch.py
 
 RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     --mount=type=bind,source=firefox.tar.xz,target=/tmp/firefox.tar.xz \
@@ -101,10 +100,5 @@ ENV LIBGL_ALWAYS_SOFTWARE=1
 ENV GALLIUM_DRIVER=llvmpipe
 ENV MESA_LOADER_DRIVER_OVERRIDE=swrast
 
-# This is need to allow WorkBuddy to execute commands outside the CLI sandbox.
-# Without this and the patch that we apply to the binaries, you cannot run LEAN
-# or any other tool that reserves (not even allocates) an address space beyond 4GB.
-ENV ENABLE_LINUX_SANDBOX_CLI=0
-ENV WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI=0
 
 CMD [ "/usr/local/bin/start_session.sh" ]

@@ -27,10 +27,7 @@ rm -f /run/dbus/pid
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching dbus-daemon."
 dbus-daemon --system --fork
 
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Checking if WorkBuddy sandbox binary needs to be patched."
-python3 /usr/local/bin/workbuddy_cli_sandbox_patch.py
-
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching session and executing '$inner'."
-su user -c "GLYCIN_DISABLE_SANDBOX=i-know-the-risks LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe MESA_LOADER_DRIVER_OVERRIDE=swrast ENABLE_LINUX_SANDBOX_CLI=0 WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI=0 dbus-run-session -- ${inner}"
+su user -c "GLYCIN_DISABLE_SANDBOX=i-know-the-risks LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe MESA_LOADER_DRIVER_OVERRIDE=swrast dbus-run-session -- ${inner}"
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Session has terminated."

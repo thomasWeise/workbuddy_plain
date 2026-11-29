@@ -13,7 +13,7 @@ So it runs in a sandbox inside a container.
 This has two advantages:
 
 1. We can mount a directory into the container to share data.
-   We also need to allow WorkBuddy to access the screen&nbsp;(and we had to weaken its inner sandbox [in some places](#4-additional-notes) to make it work).
+   We also need to allow WorkBuddy to access the screen&nbsp;(and we had to [weaken its inner sandbox](#4-additional-notes) to make it work).
    Apart from that, we can more or less keep the system isolated from it.
    This container is particularly intended for use with [rootless Docker](https://thomasweise.github.io/posts/2026-11-17-installing-rootless-docker-on-ubuntu-in-china) installations.
    This should at least keep your data isolated from the agent unless you want to explicitly share it, which should offer an additional layer of protection against errors.
@@ -161,22 +161,7 @@ Now you can now use WorkBuddy.
 
 
 ## 4. Additional Notes
-It turns out that WorkBuddy in a working setup uses a sandbox client to execute shell commands.
-This sandbox client seems to override the address space limit (`RLIMIT_AS`) to 4&nbsp;GB.
-This causes some tools to fail.
-For example, you cannot run [Lean](https://lean-lang.org) or [Java](https://openjdk.org) directly.
-Not because these tools would actually use that much memory.
-But just because they reserve such an address range, seemingly.
-
-Normally, you could prevent this behavior by setting the environment variable `WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI=0`.
-It turns out, however, that WorkBuddy ignores and overrides this variable &mdash; which, from a security perspective, is a good idea.
-However, it is running inside a container here, so this is not a big problem.
-Therefore, we have to patch the file `/opt/WorkBuddy/resources/app.asar` on a binary level after installing WorkBuddy.
-This way, we can disable the CLI sandbox.
-Since we are inside a Docker container, this should be OK.
-It is a bit dodgy, though, and whether the patch works or not may change during upgrades.
-
-Also, in order to make things such as the "Save As"-dialog work, we need to run the internal dbus session with `GLYCIN_DISABLE_SANDBOX=i-know-the-risks`.
+In order to make things such as the "Save As"-dialog work, we need to run the internal dbus session with `GLYCIN_DISABLE_SANDBOX=i-know-the-risks`.
 This weakens the sandbox inside the container.
 
 
