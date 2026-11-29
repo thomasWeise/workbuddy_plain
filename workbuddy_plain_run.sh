@@ -56,8 +56,8 @@ image="$image:$version"
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): The WorkBuddy image we will use is '$image'."
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): We create/enable volumes for persistent storage of WorkBuddy's data."
-configVol="workbuddy-config"
-workspaceVol="workbuddy-workspace"
+configVol="workbuddy_plain_config"
+workspaceVol="workbuddy_plain_workspace"
 
 for vol in "$configVol" "$workspaceVol"; do
   if ! docker volume inspect "$vol" >/dev/null 2>&1; then

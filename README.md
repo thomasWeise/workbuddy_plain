@@ -56,7 +56,7 @@ This script will take three optional parameters:
   By default, this uses the image [`ghcr.io/thomasweise/workbuddy_plain`](https://github.com/thomasWeise/workbuddy_plain/pkgs/container/workbuddy_plain) from the GitHub package repository.
   If you set this to `"local"`, then you can also run a Docker image that you built locally using, e.g., the scripts [`workbuddy_plain_build.sh`](https://thomasweise.github.io/workbuddy_plain/workbuddy_plain_build.sh) and our [`Dockerfile.sh`](https://thomasweise.github.io/workbuddy_plain/Dockerfile).
 
-This script will also create two named docker volumes&nbsp;(`workbuddy-config` and `workbuddy-workspace`) where the persistent configuration and session data of WorkBuddy will be stored.
+This script will also create two named docker volumes&nbsp;(`workbuddy_plain_config` and `workbuddy_plain_workspace`) where the persistent configuration and session data of WorkBuddy will be stored.
 
 
 ## 2.2. Run it by Hand from the Shell
