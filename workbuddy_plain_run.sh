@@ -53,6 +53,20 @@ else
 fi
 
 image="$image:$version"
+echo "$(date +'%0Y-%0m-%0d %0R:%0S'): The WorkBuddy image we will use is '$image'."
+
+echo "$(date +'%0Y-%0m-%0d %0R:%0S'): We create/enable volumes for persistent storage of WorkBuddy's data."
+configVol="workbuddy-config"
+workspaceVol="workbuddy-workspace"
+
+for vol in "$configVol" "$workspaceVol"; do
+  if ! docker volume inspect "$vol" >/dev/null 2>&1; then
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Volume '$vol' does not yet exist, so we create it."
+    docker volume create "$vol"
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): We now set the owner of the volume."
+    docker run --rm --user root --entrypoint chown -v "$vol":/data "$image" user:user /data
+  fi
+done
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): We will now run the WorkBuddy docker image '$image'."
 
@@ -65,6 +79,8 @@ docker run -it --rm \
   -e DISPLAY=$DISPLAY \
   -v /tmp/.X11-unix:/tmp/.X11-unix \
   -v "$sharedDir":/home/user/workbuddy-data \
+  -v "$configVol":/home/user/.workbuddy \
+  -v "$workspaceVol":/home/user/WorkBuddy \
   "$image"
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Done."
