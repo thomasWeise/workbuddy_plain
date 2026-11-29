@@ -80,6 +80,8 @@ docker run -it --rm \
   -v "$sharedDir":/home/user/workbuddy-data \
   -v "$configVol":/home/user/.workbuddy \
   -v "$workspaceVol":/home/user/WorkBuddy \
+  -v /etc/localtime:/etc/localtime:ro \
+  -v /etc/timezone:/etc/timezone:ro \
   "$image"
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Done."
