@@ -55,7 +55,7 @@ This script will take three optional parameters:
   The files created by WorkBuddy will have read permissions for you only, so you can tell it to give all files read/write permissions for everyone.
 - The version of the image to run, by default `"latest"`
 - The mode of the image to use.
-  By default, this uses the corresponding image from the GitHub package repository.
+  By default, this uses the image [`ghcr.io/thomasweise/workbuddy_plain`](https://github.com/thomasWeise/workbuddy_plain/pkgs/container/workbuddy_plain) from the GitHub package repository.
   If you set this to `"local"`, then you can also run a Docker image that you built locally using, e.g., the scripts [`workbuddy_plain_build.sh`](https://thomasweise.github.io/workbuddy_plain/workbuddy_plain_build.sh) and our [`Dockerfile`](https://thomasweise.github.io/workbuddy_plain/Dockerfile).
 
 This script will also create two named docker volumes&nbsp;(`workbuddy_plain_config` and `workbuddy_plain_workspace`) where the persistent configuration and session data of WorkBuddy will be stored.
