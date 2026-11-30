@@ -6,6 +6,7 @@
 This is a plain [Docker](https://www.docker.com) image of the [WorkBuddy](https://www.workbuddy.cn) agent based on [Ubuntu](https://ubuntu.com) [Linux](https://thomasweise.github.io/tags/linux).
 You can find the image at [`ghcr.io/thomasweise/workbuddy_plain`](https://github.com/thomasWeise/workbuddy_plain/pkgs/container/workbuddy_plain).
 More is explained in this [block post](https://thomasweise.github.io/posts/2026-11-30-workbuddy-docker-containers).
+**This project is not affiliated with or supported by Tencent or WorkBuddy.**
 
 WorkBuddy normally runs in a Chrome Sandbox. 
 However, here we put it *additionally* into a Docker container.
@@ -185,6 +186,8 @@ You should have received a copy of the GNU General Public License along with the
 If not, see <https://www.gnu.org/licenses/>.
 
 **If you feel that this repository or image infringes any of your property rights, please contact me.**
+
+**This project is not affiliated with or supported by Tencent or WorkBuddy.**
 
 
 ## 6. Contact
