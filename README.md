@@ -5,6 +5,7 @@
 ## 1. Introduction
 This is a plain [Docker](https://www.docker.com) image of the [WorkBuddy](https://www.workbuddy.cn) agent based on [Ubuntu](https://ubuntu.com) [Linux](https://thomasweise.github.io/tags/linux).
 You can find the image at [`ghcr.io/thomasweise/workbuddy_plain`](https://github.com/thomasWeise/workbuddy_plain/pkgs/container/workbuddy_plain).
+More is explained in this [block post](https://thomasweise.github.io/posts/2026-11-30-workbuddy-docker-containers).
 
 WorkBuddy normally runs in a Chrome Sandbox. 
 However, here we put it *additionally* into a Docker container.
@@ -48,13 +49,14 @@ This script will take three optional parameters:
   This folder will be created if it does not exist.
   You can point this to some folder with data in it that you want to share.
   The default setting just uses a temporary folder, where nothing important should be in.
+  But you may also choose to mount a folder of a permanent nature.
   This directory should have reading and writing permissions for the container.
   The easiest way to do this is to `chmod 777 directory`.
   The files created by WorkBuddy will have read permissions for you only, so you can tell it to give all files read/write permissions for everyone.
 - The version of the image to run, by default `"latest"`
 - The mode of the image to use.
-  By default, this uses the image [`ghcr.io/thomasweise/workbuddy_plain`](https://github.com/thomasWeise/workbuddy_plain/pkgs/container/workbuddy_plain) from the GitHub package repository.
-  If you set this to `"local"`, then you can also run a Docker image that you built locally using, e.g., the scripts [`workbuddy_plain_build.sh`](https://thomasweise.github.io/workbuddy_plain/workbuddy_plain_build.sh) and our [`Dockerfile.sh`](https://thomasweise.github.io/workbuddy_plain/Dockerfile).
+  By default, this uses the corresponding image from the GitHub package repository.
+  If you set this to `"local"`, then you can also run a Docker image that you built locally using, e.g., the scripts [`workbuddy_plain_build.sh`](https://thomasweise.github.io/workbuddy_plain/workbuddy_plain_build.sh) and our [`Dockerfile`](https://thomasweise.github.io/workbuddy_plain/Dockerfile).
 
 This script will also create two named docker volumes&nbsp;(`workbuddy_plain_config` and `workbuddy_plain_workspace`) where the persistent configuration and session data of WorkBuddy will be stored.
 This should allow us in theory to migrate to new versions of the image without data loss. 
