@@ -27,6 +27,13 @@ rm -f /run/dbus/pid
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching dbus-daemon."
 dbus-daemon --system --fork
 
+for crashpad in "/home/user/.workbuddy/app/Crashpad" "/home/user/.workbuddy/app/Crashpad/attachments"; do
+  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Making sure that '$crashpad' exists and is writable."
+  mkdir -p "$crashpad"
+  chmod -R 777 "$crashpad"
+  chown -R user:user "$crashpad"
+done
+
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching session and executing '$inner'."
 su user -c "GLYCIN_DISABLE_SANDBOX=i-know-the-risks LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe MESA_LOADER_DRIVER_OVERRIDE=swrast dbus-run-session -- ${inner}"
 

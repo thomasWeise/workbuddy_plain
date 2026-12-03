@@ -30,6 +30,7 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
         desktop-file-utils \
         dunst \
         libdbus-glib-1-2 \
+        gsfonts \
         fonts-dejavu-core \
         fonts-dejavu-extra \
         fonts-liberation \

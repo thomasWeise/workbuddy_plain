@@ -30,6 +30,6 @@ dbus-send --session \
   org.freedesktop.DBus.Peer.Ping
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching WorkBuddy."
-"/opt/WorkBuddy/workbuddy" --disable-gpu --ozone-platform=x11
+"/opt/WorkBuddy/workbuddy" --disable-gpu --ozone-platform=x11 --disable-dev-shm-usage --disable-crash-reporter
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): WorkBuddy has terminated."
