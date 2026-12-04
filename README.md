@@ -76,7 +76,7 @@ You would do something like
 xhost +local:docker
 
 docker run -it --rm \
-  --name workbuddy \
+  --name workbuddy_plain \
   --network host \
   --cap-add SYS_ADMIN \
   -e DISPLAY=$DISPLAY \
