@@ -77,18 +77,18 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now updating fonts cache, so that WorkBuddy finds the Chinese fonts." &&\
     fc-cache -fv &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Invoking Firefox installer." &&\
-    /bin/sh /tmp/install_firefox_root.sh &&\
+    /bin/bash /tmp/install_firefox_root.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Invoking WorkBuddy installing." &&\
-    /bin/sh /tmp/install_workbuddy.sh &&\
+    /bin/bash /tmp/install_workbuddy.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Creating the plain user." &&\
     useradd -m -s /bin/bash user &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Invoking dbus installer." &&\
-    /bin/sh /tmp/install_dbus.sh &&\
+    /bin/bash /tmp/install_dbus.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Making start scripts executable." &&\
     chmod +x /usr/local/bin/start_workbuddy.sh &&\
     chmod +x /usr/local/bin/start_session.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Setting up Firefox for user account." &&\
-    su user -c "/bin/sh /tmp/install_firefox_user.sh" &&\
+    su user -c "/bin/bash /tmp/install_firefox_user.sh" &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): All is done, we built the image workbuddy_plain."
 
 # This is needed so that we can share the display and actually start the GUI.

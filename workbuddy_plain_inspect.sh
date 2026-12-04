@@ -64,6 +64,6 @@ docker run -it --rm \
   -v /tmp/.X11-unix:/tmp/.X11-unix \
   -v "$sharedDir":/home/user/workbuddy-data \
   "$image" \
-  "/usr/local/bin/start_session.sh" "/bin/sh"
+  "/usr/local/bin/start_session.sh" "/bin/bash"
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Done."
