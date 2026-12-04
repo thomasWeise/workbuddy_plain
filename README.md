@@ -79,6 +79,7 @@ docker run -it --rm \
   --name workbuddy_plain \
   --network host \
   --cap-add SYS_ADMIN \
+  --shm-size=1g \
   -e DISPLAY=$DISPLAY \
   -v /tmp/.X11-unix:/tmp/.X11-unix \
   -v /path/to/folder/you/want/to/mount/into/image:/home/user/workbuddy-data \
