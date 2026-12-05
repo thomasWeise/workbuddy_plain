@@ -89,7 +89,7 @@ docker run -it --rm \
 ```
 
 **Notice:** This simple execution command does not take care of storing WorkBuddy's session/history/configuration data in additional volumes.
-These data are stored a writable layer of the container.
+These data are stored the writable layer of the container.
 If you move to another version of our images, that data will be lost.
 The scripts should be able to save the data.
 
@@ -138,7 +138,7 @@ For this, you should ideally have a [WeChat](https://www.wechat.com/en) account.
 
 
 ### 3.2. Using WorkBuddy
-Now you can now use WorkBuddy.
+Now you can use WorkBuddy.
 
 <figure>
 <img src="https://thomasweise.github.io/workbuddy_plain/images/workbuddy_example_1.png" style="width:80%;border:2px solid black;border-radius:8px" alt="Here I instruct WorkBuddy to create a simple Python file, run it, store its output in the mounted folder, and set all permissions to the generated files so that I can edit them."/>

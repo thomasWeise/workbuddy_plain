@@ -60,6 +60,7 @@ docker run -it --rm \
   --name workbuddy \
   --network host \
   --cap-add SYS_ADMIN \
+  --shm-size=1g \
   -e DISPLAY=$DISPLAY \
   -v /tmp/.X11-unix:/tmp/.X11-unix \
   -v "$sharedDir":/home/user/workbuddy-data \

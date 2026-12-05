@@ -25,6 +25,6 @@ echo "$(date +'%0Y-%0m-%0d %0R:%0S'): We first delete the temporary file '$jsonT
 rm "$jsonTemp"
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now we download '$url' to 'WorkBuddy.deb'."
-curl -o WorkBuddy.deb "$url"
+curl -fsSL -o WorkBuddy.deb "$url"
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): All done."

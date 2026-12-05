@@ -9,6 +9,7 @@ set -o errexit   # set -e : exit the script if any statement returns a non-true 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): We set up Firefox so that it does not bother us with dialogs."
 
 # Define variables
+export HOME="${HOME:-/home/user}"
 FIREFOX_DIR="$HOME/.config/mozilla/firefox"
 PROFILE_NAME="locked.default-esr" # You can name this anything, e.g., "myprofile"
 INSTALL_HASH="6AFDA46A1A8AD48"
