@@ -16,18 +16,46 @@ echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching dunst in parallel."
 nohup dunst > /dev/null 2>&1 &
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Making desktop sessions (1)."
-dbus-send --session \
-  --dest=org.freedesktop.portal.Desktop \
-  --type=method_call --print-reply \
-  /org/freedesktop/portal/desktop \
-  org.freedesktop.DBus.Peer.Ping || true
+ping_portal_desktop() {
+  dbus-send --session \
+    --dest=org.freedesktop.portal.Desktop \
+    --type=method_call --print-reply \
+    /org/freedesktop/portal/desktop \
+    org.freedesktop.DBus.Peer.Ping
+}
+
+if ping_portal_desktop; then
+  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Portal ping succeeded."
+else
+  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Portal ping failed, retrying once."
+  sleep 1
+  if ping_portal_desktop; then
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Portal ping succeeded on retry."
+  else
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Warning: org.freedesktop.portal.Desktop is not available."
+  fi
+fi
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Making desktop sessions (2)."
-dbus-send --session \
-  --dest=org.freedesktop.impl.portal.desktop.gtk \
-  --type=method_call --print-reply \
-  /org/freedesktop/impl/portal/desktop/gtk \
-  org.freedesktop.DBus.Peer.Ping || true
+ping_gtk_portal() {
+  dbus-send --session \
+    --dest=org.freedesktop.impl.portal.desktop.gtk \
+    --type=method_call --print-reply \
+    /org/freedesktop/impl/portal/desktop/gtk \
+    org.freedesktop.DBus.Peer.Ping
+}
+
+if ping_gtk_portal; then
+  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): GTK portal ping succeeded."
+else
+  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): GTK portal ping failed, retrying once."
+  sleep 1
+  if ping_gtk_portal; then
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): GTK portal ping succeeded on retry."
+  else
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Warning: org.freedesktop.impl.portal.desktop.gtk is not available."
+  fi
+fi
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching WorkBuddy."
 "/opt/WorkBuddy/workbuddy" --disable-gpu --ozone-platform=x11 --disable-dev-shm-usage --disable-crash-reporter
