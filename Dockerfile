@@ -41,6 +41,7 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
         fonts-dejavu-core \
         fonts-dejavu-extra \
         fonts-liberation \
+        fonts-liberation-sans-narrow \
         fonts-noto-cjk \
 		fuse \
         hicolor-icon-theme \
