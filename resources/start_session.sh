@@ -34,7 +34,23 @@ for crashpad in "/home/user/.workbuddy/app/Crashpad" "/home/user/.workbuddy/app/
   chown -R user:user "$crashpad"
 done
 
+CAPS="+sys_admin,+sys_chroot,+setuid,+setgid,+chown,+dac_override,+fowner,+fsetid,+kill,+setpcap,+net_bind_service,+net_raw,+mknod,+audit_write,+setfcap"
+echo "$(date +'%0Y-%0m-%0d %0R:%0S'): We need to pass "$CAPS" to the session."
+
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching session and executing '$inner'."
-su user -c "GLYCIN_DISABLE_SANDBOX=i-know-the-risks LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe MESA_LOADER_DRIVER_OVERRIDE=swrast dbus-run-session -- ${inner}"
+exec setpriv \
+  --reuid=user --regid=user --init-groups \
+  --inh-caps="$CAPS" --ambient-caps="$CAPS" \
+  env WB_SANDBOX_BACKEND="${WB_SANDBOX_BACKEND:-bwrap}" \
+      HOME=/home/user \
+      USER=user \
+      LOGNAME=user \
+      SHELL=/bin/bash \
+      XDG_RUNTIME_DIR="/run/user/$USER_ID" \
+      GLYCIN_DISABLE_SANDBOX=i-know-the-risks \
+      LIBGL_ALWAYS_SOFTWARE=1 \
+      GALLIUM_DRIVER=llvmpipe \
+      MESA_LOADER_DRIVER_OVERRIDE=swrast \
+      dbus-run-session -- "$inner"
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Session has terminated."

@@ -5,6 +5,9 @@ FROM ubuntu:26.10
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
 
+# Tell workbuddy which sandbox backend to use.
+ENV WB_SANDBOX_BACKEND=bwrap
+
 COPY resources/start_workbuddy.sh /usr/local/bin/start_workbuddy.sh
 COPY resources/start_session.sh /usr/local/bin/start_session.sh
 
@@ -22,14 +25,17 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Then we update the system to the latest package versions (2)." &&\
     apt-get -y --with-new-pkgs --no-install-recommends upgrade &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now installing all packages required for WorkBuddy." &&\
-	apt-get install -y --fix-missing \
+	apt-get install -y --fix-missing --no-install-recommends \
         adwaita-icon-theme \
         adwaita-icon-theme-full \
+        bubblewrap \
+        curl \
         dbus \
         dbus-x11 \
         desktop-file-utils \
         dunst \
         libdbus-glib-1-2 \
+        git \
         gsfonts \
         fonts-dejavu-core \
         fonts-dejavu-extra \
@@ -64,6 +70,9 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
 		libxrandr2 \
 		libxss1 \
         libxt6 \
+        nodejs \
+        npm \
+        ripgrep \
         shared-mime-info \
         wget \
         xdg-desktop-portal \

@@ -11,7 +11,7 @@ set -o errexit   # set -e : exit the script if any statement returns a non-true 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): We will now run the WorkBuddy docker container."
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Enabling the shared screen."
-xhost +local:docker
+xhost +local:
 
 sharedDir="${1:-}"
 version="${2:-}"

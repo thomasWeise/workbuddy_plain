@@ -15,10 +15,14 @@ jsonTemp="$(mktemp --suffix=.json)"
 url="https://copilot.tencent.com/v2/update?platform=workbuddy-linux-x64-deb"
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): We will download the JSON data from '$url' to the temporary file '$jsonTemp'."
-curl -o "$jsonTemp" "$url"
+curl -fsSL -o "$jsonTemp" "$url"
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now we extract the actual package URL."
 url="$(jq -r ".url" "$jsonTemp")"
+case "$url" in
+  http://*|https://*) ;;
+  *) echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Invalid download URL: '$url'." >&2; exit 1 ;;
+esac
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): We got URL '$url'."
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): We first delete the temporary file '$jsonTemp'."
