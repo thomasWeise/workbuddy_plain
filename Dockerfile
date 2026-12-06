@@ -74,6 +74,8 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
         libxt6 \
         nodejs \
         npm \
+        openssh-client \
+        patch \
         ripgrep \
         shared-mime-info \
         wget \
