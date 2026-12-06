@@ -29,6 +29,7 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
         adwaita-icon-theme \
         adwaita-icon-theme-full \
         bubblewrap \
+        ca-certificates \
         curl \
         dbus \
         dbus-x11 \
@@ -75,6 +76,9 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
         ripgrep \
         shared-mime-info \
         wget \
+        x11-xserver-utils \
+        x11-utils \
+        xauth \
         xdg-desktop-portal \
         xdg-desktop-portal-gtk \
 		xdg-utils \
