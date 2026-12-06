@@ -15,7 +15,7 @@ So it runs in a sandbox inside a container.
 This has two advantages:
 
 1. We can mount a directory into the container to share data.
-   We also need to allow WorkBuddy to access the screen&nbsp;(and we had to [weaken its inner sandbox](#4-additional-notes) to make it work).
+   We also need to allow WorkBuddy to access the screen&nbsp;(and we had to [weaken its inner sandbox](#4-security-and-capability-notes) to make it work).
    Apart from that, we can more or less keep the system isolated from it.
    This container is particularly intended for use with [rootless Docker](https://thomasweise.github.io/posts/2026-11-17-installing-rootless-docker-on-ubuntu-in-china) installations and should [not be used in rootful Docker environments](#48-the-chromium-sandbox-helper-is-made-setuid-root).
    This should at least keep your data isolated from the agent unless you want to explicitly share it, offering an additional layer of protection against errors.
