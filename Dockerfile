@@ -45,6 +45,7 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
         fonts-noto-cjk \
 		fuse \
         hicolor-icon-theme \
+        jq \
 		libasound2t64 \
         libatk1.0-0 \
         libatk-bridge2.0-0 \
@@ -105,6 +106,9 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     chmod +x /usr/local/bin/start_session.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Setting up Firefox for user account." &&\
     su user -c "/bin/bash /tmp/install_firefox_user.sh" &&\
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Enabling Bubblewrap's supported privileged mode." &&\
+    chown root:root /usr/bin/bwrap &&\
+    chmod 4755 /usr/bin/bwrap &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): All is done, we built the image workbuddy_plain."
 
 # This is needed so that we can share the display and actually start the GUI.

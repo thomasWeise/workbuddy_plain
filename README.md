@@ -17,7 +17,7 @@ This has two advantages:
 1. We can mount a directory into the container to share data.
    We also need to allow WorkBuddy to access the screen&nbsp;(and we had to [weaken its inner sandbox](#4-security-and-capability-notes) to make it work).
    Apart from that, we can more or less keep the system isolated from it.
-   This container is particularly intended for use with [rootless Docker](https://thomasweise.github.io/posts/2026-11-17-installing-rootless-docker-on-ubuntu-in-china) installations and should [not be used in rootful Docker environments](#48-the-chromium-sandbox-helper-is-made-setuid-root).
+   This container is particularly intended for use with [rootless Docker](https://thomasweise.github.io/posts/2026-11-17-installing-rootless-docker-on-ubuntu-in-china) installations and should [not be used in rootful Docker environments](#49-the-chromium-sandbox-helper-is-made-setuid-root).
    This should at least keep your data isolated from the agent unless you want to explicitly share it, offering an additional layer of protection against errors.
 2. By putting WorkBuddy into a container, we can develop images where all the software and tools that WorkBuddy needs are installed together in a consistent image.
    For example, in [`workbuddy_cs`](https://thomasweise.github.io/workbuddy_cs), we put a computer science pipeline on top of this plain installation.
@@ -198,11 +198,10 @@ Also note that the X11 Unix socket is mounted into the container, so any process
 ### 4.4. WorkBuddy's CLI sandbox uses the bubblewrap backend
 The image sets `WB_SANDBOX_BACKEND=bwrap`, and `start_session.sh` also forwards this variable with `bwrap` as fallback.
 WorkBuddy's CLI sandbox needs to create isolated process environments.
-In this container, the default minijail backend would fail during mount setup with exit code 251 (`MINIJAIL_ERR_MOUNT`).
-The bubblewrap backend avoids that failure while keeping the CLI sandbox enabled;
-it does not disable sandboxing.
-If you change this variable back to `minijail`, shell commands and other tool subprocesses may fail again.
-Bubblewrap still depends on usable namespaces, so a host that disables unprivileged user namespaces may require additional host configuration.
+In this container, the default minijail backend has failed during mount setup with exit code 251 (`MINIJAIL_ERR_MOUNT`) or degraded to seccomp-only without the namespace/mount layer.
+The bubblewrap backend is used instead, with `/usr/bin/bwrap` installed setuid root; it keeps the CLI sandbox enabled and does not disable sandboxing.
+If you change this variable back to `minijail`, shell commands and other tool subprocesses may fail or lose the namespace/mount layer.
+Bubblewrap in this configuration does not depend on unprivileged user namespaces; it depends on the setuid helper and the `--cap-add SYS_ADMIN` container capability.
 
 
 ### 4.5. Ambient capabilities are required for the CLI sandbox
@@ -212,7 +211,23 @@ This is what allows the sandbox to create its jailed subprocesses.
 The diagnostics printed by `start_workbuddy.sh` show the effective and ambient capability sets so that a broken handoff is visible at startup.
 
 
-### 4.6. `--cap-add SYS_ADMIN` is required at container startup
+### 4.6. Why the bubblewrap helper is setuid root
+`start_session.sh` deliberately keeps `cap_sys_admin` and the related capabilities in the ambient set for the `user` account.
+Bubblewrap 0.12 does not support a non-setuid helper launched from a process that already has ambient capabilities: it aborts with `Unexpected capabilities but not setuid, old file caps config?`.
+The image therefore installs `/usr/bin/bwrap` as `root:root` with mode `4755`.
+This is Bubblewrap's supported privileged mode; it does not disable the CLI sandbox.
+
+Do not remove the setuid bit while the ambient-capability handoff is enabled.
+Doing so makes shell commands fail with the error above.
+Conversely, removing the ambient capabilities and relying on unprivileged user namespaces is not a drop-in replacement in this nested Docker setup: sandbox setup can reach `pivot_root: Operation not permitted`.
+
+The setuid bit only works if the Docker host does not force `no-new-privs` and the container mount is not `nosuid`.
+The provided run scripts intentionally do not add `--security-opt no-new-privs=true` and the container root filesystem is not mounted `nosuid`.
+Because this is a privileged helper, keep Bubblewrap updated and treat the container as the isolation boundary.
+The minijail backend is intentionally not used: in this environment it either fails mount setup with `MINIJAIL_ERR_MOUNT` or degrades to seccomp-only without the namespace/mount layer.
+
+
+### 4.7. `--cap-add SYS_ADMIN` is required at container startup
 The capability handoff described above only works if `cap_sys_admin` is present in the container's capability bounding set.
 Docker's default capability set does not include it, so the run scripts pass `--cap-add SYS_ADMIN` to `docker run`.
 Do not remove this flag when running the image manually.
@@ -220,7 +235,7 @@ Under rootless Docker, the meaning of this capability is scoped to the user name
 This setting grants powerful capabilities inside the container; it is not the same as `--privileged`, and the image does not use `--privileged` and does not mount the Docker socket.
 
 
-### 4.7. Electron's own sandbox is weakened for GUI compatibility
+### 4.8. Electron's own sandbox is weakened for GUI compatibility
 To make dialogs such as "Save As" work, `start_session.sh` sets `GLYCIN_DISABLE_SANDBOX=i-know-the-risks`.
 This weakens Electron/Chromium's internal sandbox inside the container.
 It is separate from the CLI sandbox discussed above.
@@ -228,7 +243,7 @@ The trade-off is acceptable only because the container is intended to provide th
 Do not reuse this setting for a WorkBuddy installation running directly on the host.
 
 
-### 4.8. The Chromium sandbox helper is made setuid root
+### 4.9. The Chromium sandbox helper is made setuid root
 The installer changes the ownership and mode of `/opt/WorkBuddy/chrome-sandbox` to `root:root` and `4755`.
 This setuid-root helper is required by some Chromium-based sandbox modes.
 It is another reason to treat the container as the isolation boundary.
@@ -236,28 +251,28 @@ With rootless Docker, the container's "root" is normally mapped to an unprivileg
 **Therefore, do not use this image under rootful docker.**
 
 
-### 4.9. User-namespace support is assumed, not enforced
+### 4.10. User-namespace support is assumed, not enforced
 `install_workbuddy.sh` writes `kernel.unprivileged_userns_clone=1` to `/etc/sysctl.d/99-userns.conf`, but containers normally do not apply `/etc/sysctl.d` at runtime, and this kernel setting is host-wide.
 Do not rely on that file being effective.
 Bubblewrap and the CLI sandbox need usable namespaces at runtime.
 If your host disables unprivileged user namespaces, enable them on the host or accept that the sandbox may not work.
 
 
-### 4.10. Host networking is used for convenience
+### 4.11. Host networking is used for convenience
 The provided run scripts use `--network host`.
 This avoids NAT and port-forwarding problems for the GUI and local services, but it also places the container in the host's network namespace:
 processes inside the container can reach host-local services such as `127.0.0.1:PORT`.
 Use a bridge network with explicitly published ports if that level of access is unacceptable for your environment.
 
 
-### 4.11. Shared directories and volume permissions are intentionally permissive
+### 4.12. Shared directories and volume permissions are intentionally permissive
 The run scripts create the shared directory if necessary and suggest `chmod 777` so that the container's `user` can write to it.
 This is convenient but broad; any local user who can access that directory may read or modify the shared files.
 Prefer ownership or ACLs that grant access only to the host user and the container UID (`1001` by default).
 The persistent Docker volumes for `~/.workbuddy` and `~/WorkBuddy` contain session data, configuration, and possibly credentials, so treat them as sensitive and do not publish or copy them casually.
 
 
-### 4.12. Crashpad directories are made world-writable inside the container
+### 4.13. Crashpad directories are made world-writable inside the container
 `start_session.sh` creates the WorkBuddy Crashpad directories and applies `chmod -R 777` to them so that the GUI process can write crash reports regardless of setup details.
 This is permissible inside the container, but it is another reason not to expose the container's internal state to untrusted local users.
 If the configuration volume is shared with the host, these directories are part of persistent state and should be considered sensitive.
