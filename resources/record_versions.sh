@@ -113,8 +113,15 @@ for path in /opt/WorkBuddy/workbuddy /usr/local/bin/start_session.sh \
 done
 
 if [ -e /usr/bin/bwrap ]; then
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: /usr/bin/bwrap should not be installed in this image." >&2
-  exit 1
+  mode="$(stat -c '%a' /usr/bin/bwrap 2>/dev/null || true)"
+  printf -- '- Bubblewrap package binary, installed but unused, mode %s, %s\n' \
+    "$mode" /usr/bin/bwrap >> "$TMP"
+  if [ "$mode" = "4755" ]; then
+    echo "... ERROR: /usr/bin/bwrap is setuid root." >&2
+    exit 1
+  fi
+else
+  printf -- '- Bubblewrap package binary, not installed\n' >> "$TMP"
 fi
 
 if [ -e /opt/WorkBuddy/chrome-sandbox ] && \

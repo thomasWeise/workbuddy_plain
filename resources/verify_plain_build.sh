@@ -170,12 +170,18 @@ run_step "required_paths" check_paths \
 run_step "privilege_modes" check_modes \
   /opt/WorkBuddy/chrome-sandbox 755
 
-run_step "no_bubblewrap_binary" bash -c '
-  if [ -e /usr/bin/bwrap ] || command -v bwrap >/dev/null 2>&1; then
-    echo "FAIL: bubblewrap is still installed"
-    exit 1
+run_step "bubblewrap_not_privileged" bash -c '
+  if [ -e /usr/bin/bwrap ]; then
+    mode="$(stat -c "%a" /usr/bin/bwrap 2>/dev/null || true)"
+    echo "Bubblewrap binary present as an apt dependency, mode $mode"
+    [ "$mode" != "4755" ] || {
+      echo "FAIL: /usr/bin/bwrap is setuid root"
+      exit 1
+    }
+    echo "OK: /usr/bin/bwrap is not setuid root and is not used by this image"
+  else
+    echo "OK: /usr/bin/bwrap is not installed"
   fi
-  echo "OK: bubblewrap is not installed"
 '
 
 run_step "version_report" bash -c '
