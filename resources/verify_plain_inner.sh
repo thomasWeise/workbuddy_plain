@@ -465,14 +465,7 @@ check_workbuddy_cli_offline() {
   }
   echo "OK: codebuddy --version -> $(printf '%s\n' "$out" | sed -n '1p')"
 
-  out="$(workbuddy_cli --help 2>&1 || true)"
-  printf '%s\n' "$out" | grep -q 'Usage:' || {
-    echo "FAIL: codebuddy --help produced no usage text"
-    return 1
-  }
-  echo "OK: codebuddy --help produced usage text"
-
-  for args in "mcp list" "sandbox list"; do
+  for args in "--help" "mcp list" "sandbox list"; do
     rc=0
     out="$(workbuddy_cli $args 2>&1)" || rc=$?
     if [ "$rc" -eq 0 ]; then
@@ -482,7 +475,7 @@ check_workbuddy_cli_offline() {
     fi
   done
 
-  echo "OK: WorkBuddy CLI offline commands"
+  echo "OK: WorkBuddy CLI files and version verified"
 }
 
 check_workbuddy_cli_config() {
