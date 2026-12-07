@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 
-# Inner user-space checks for workbuddy_plain.
+# Inner user-space functional verification for workbuddy_plain.
 # Invoked by verify_plain_build.sh through dbus-run-session or start_session.sh.
-# No build arguments are required.
+# Every test runs as user 'user'. No build arguments are required.
 set -o pipefail
 set -o errtrace
 set -o nounset
@@ -12,6 +12,8 @@ LOG_FILE="/tmp/workbuddy_plain_inner_verification.log"
 CURRENT_STEP="startup"
 PASSED_STEPS=()
 SKIPPED_STEPS=()
+WORK="$(mktemp -d "$HOME/.verify_plain.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT
 
 : > "$LOG_FILE"
 
@@ -77,6 +79,7 @@ dump_environment() {
   echo "XAUTHORITY: ${XAUTHORITY:-<unset>}"
   echo "DBUS_SESSION_BUS_ADDRESS: ${DBUS_SESSION_BUS_ADDRESS:-<unset>}"
   echo "WB_SANDBOX_BACKEND: ${WB_SANDBOX_BACKEND:-<unset>}"
+  echo "WORK directory: $WORK"
 }
 
 check_identity() {
@@ -89,7 +92,7 @@ check_identity() {
 
 check_writable_dirs() {
   local dir testfile
-  for dir in "$HOME" "$XDG_RUNTIME_DIR" "$HOME/.workbuddy"; do
+  for dir in "$HOME" "$XDG_RUNTIME_DIR" "$HOME/.workbuddy" "$WORK"; do
     [ -d "$dir" ] || { echo "FAIL: directory missing: $dir"; return 1; }
     testfile="$dir/.verify_plain_write_test.$$"
     : > "$testfile" || { echo "FAIL: cannot write in $dir"; return 1; }
@@ -117,6 +120,136 @@ check_versions() {
     [ -n "$version" ] || version="version unavailable"
     echo "OK: $cmd version: $version"
   done
+}
+
+test_core_tools() {
+  printf '#!/bin/bash\necho core-ok\n' > "$WORK/core.sh" || return 1
+  bash -n "$WORK/core.sh" || { echo "FAIL: bash -n"; return 1; }
+  env | grep -q '^HOME=/home/user$' || { echo "FAIL: env output"; return 1; }
+  echo "core-ok" > "$WORK/core.txt" || return 1
+  [ "$(cat "$WORK/core.txt")" = "core-ok" ] || { echo "FAIL: cat"; return 1; }
+  chmod 0640 "$WORK/core.txt" || { echo "FAIL: chmod"; return 1; }
+  [ "$(stat -c '%a' "$WORK/core.txt")" = "640" ] || { echo "FAIL: stat"; return 1; }
+  install -m 0644 "$WORK/core.txt" "$WORK/core.installed" || { echo "FAIL: install"; return 1; }
+  cp "$WORK/core.installed" "$WORK/core.copy" || { echo "FAIL: cp"; return 1; }
+  sed -i 's/core-ok/core-changed/' "$WORK/core.copy" || { echo "FAIL: sed"; return 1; }
+  grep -q 'core-changed' "$WORK/core.copy" || { echo "FAIL: grep"; return 1; }
+  printf 'b\na\n' | sort | grep -q '^a$' || { echo "FAIL: sort"; return 1; }
+  printf 'tee-ok\n' | tee "$WORK/core.tee" >/dev/null || { echo "FAIL: tee"; return 1; }
+  grep -q 'tee-ok' "$WORK/core.tee" || { echo "FAIL: tee output"; return 1; }
+  echo "OK: core utilities functional"
+}
+
+test_git() {
+  mkdir -p "$WORK/git" || return 1
+  cd "$WORK/git" || return 1
+  git init -q || return 1
+  printf 'hello\n' > README || return 1
+  git add README || return 1
+  git -c user.email=verify@example.invalid -c user.name=verify commit -q -m initial || return 1
+  git log -1 --oneline | grep -q initial || { echo "FAIL: git log"; return 1; }
+  echo "OK: git init/add/commit/log"
+}
+
+test_curl_wget() {
+  printf 'local-content\n' > "$WORK/local.txt" || return 1
+  curl -fsS "file://$WORK/local.txt" -o "$WORK/curl.out" || { echo "FAIL: curl"; return 1; }
+  grep -q 'local-content' "$WORK/curl.out" || { echo "FAIL: curl output"; return 1; }
+  wget -q -O "$WORK/wget.out" "file://$WORK/local.txt" || { echo "FAIL: wget"; return 1; }
+  grep -q 'local-content' "$WORK/wget.out" || { echo "FAIL: wget output"; return 1; }
+  echo "OK: curl and wget local fetch"
+}
+
+test_jq_ripgrep() {
+  printf '{"ok":true,"name":"verify"}\n' | jq -e '.ok == true' >/dev/null || { echo "FAIL: jq"; return 1; }
+  printf 'needle\nother\n' > "$WORK/rg.txt" || return 1
+  rg -q 'needle' "$WORK/rg.txt" || { echo "FAIL: ripgrep"; return 1; }
+  echo "OK: jq and ripgrep"
+}
+
+test_archive_tools() {
+  printf 'archive-content\n' > "$WORK/archive.txt" || return 1
+  gzip -c "$WORK/archive.txt" > "$WORK/archive.gz" || return 1
+  gzip -dc "$WORK/archive.gz" | grep -q 'archive-content' || { echo "FAIL: gzip"; return 1; }
+  xz -c "$WORK/archive.txt" > "$WORK/archive.xz" || return 1
+  xz -dc "$WORK/archive.xz" | grep -q 'archive-content' || { echo "FAIL: xz"; return 1; }
+  mkdir -p "$WORK/tarsrc" "$WORK/tarout" || return 1
+  cp "$WORK/archive.txt" "$WORK/tarsrc/" || return 1
+  tar -cJf "$WORK/archive.tar.xz" -C "$WORK/tarsrc" archive.txt || return 1
+  tar -xJf "$WORK/archive.tar.xz" -C "$WORK/tarout" || return 1
+  grep -q 'archive-content' "$WORK/tarout/archive.txt" || { echo "FAIL: tar/xz"; return 1; }
+  echo "OK: tar, xz, gzip"
+}
+
+test_patch() {
+  mkdir -p "$WORK/patch" || return 1
+  cd "$WORK/patch" || return 1
+  printf 'one\n' > f.txt || return 1
+  printf 'one\ntwo\n' > expected.txt || return 1
+  diff -u f.txt expected.txt > change.diff || true
+  patch -p0 -o patched.txt f.txt < change.diff >/dev/null || { echo "FAIL: patch"; return 1; }
+  grep -q '^two$' patched.txt || { echo "FAIL: patched output"; return 1; }
+  echo "OK: diff and patch"
+}
+
+test_compilers() {
+  cat > "$WORK/hello.c" <<'EOF'
+#include <stdio.h>
+int main(void) { puts("c-ok"); return 0; }
+EOF
+  gcc -o "$WORK/hello-c" "$WORK/hello.c" || { echo "FAIL: gcc compile"; return 1; }
+  [ "$("$WORK/hello-c")" = "c-ok" ] || { echo "FAIL: gcc run"; return 1; }
+
+  cat > "$WORK/hello.cpp" <<'EOF'
+#include <iostream>
+int main() { std::cout << "cpp-ok" << std::endl; return 0; }
+EOF
+  g++ -o "$WORK/hello-cpp" "$WORK/hello.cpp" || { echo "FAIL: g++ compile"; return 1; }
+  [ "$("$WORK/hello-cpp")" = "cpp-ok" ] || { echo "FAIL: g++ run"; return 1; }
+  echo "OK: gcc and g++ compile/run"
+}
+
+test_make() {
+  mkdir -p "$WORK/maketest" || return 1
+  cp "$WORK/hello.c" "$WORK/maketest/hello.c" || return 1
+  printf 'hello: hello.c\n\t$(CC) -o hello hello.c\n' > "$WORK/maketest/Makefile" || return 1
+  make -C "$WORK/maketest" >/dev/null || { echo "FAIL: make"; return 1; }
+  [ "$("$WORK/maketest/hello")" = "c-ok" ] || { echo "FAIL: make output"; return 1; }
+  echo "OK: make builds and runs"
+}
+
+test_meson_ninja() {
+  mkdir -p "$WORK/mesonsrc" || return 1
+  cp "$WORK/hello.c" "$WORK/mesonsrc/main.c" || return 1
+  cat > "$WORK/mesonsrc/meson.build" <<'EOF'
+project('verify_plain', 'c')
+executable('verify_hello', 'main.c')
+EOF
+  meson setup "$WORK/mesonbuild" "$WORK/mesonsrc" >/dev/null || { echo "FAIL: meson setup"; return 1; }
+  ninja -C "$WORK/mesonbuild" >/dev/null || { echo "FAIL: ninja"; return 1; }
+  [ "$("$WORK/mesonbuild/verify_hello")" = "c-ok" ] || { echo "FAIL: meson binary"; return 1; }
+  echo "OK: meson/ninja project builds and runs"
+}
+
+test_node_npm() {
+  node -e 'process.exit(0)' || { echo "FAIL: node"; return 1; }
+  npm --version >/dev/null || { echo "FAIL: npm --version"; return 1; }
+  npm config get prefix >/dev/null || { echo "FAIL: npm config"; return 1; }
+  echo "OK: node and npm"
+}
+
+test_rsvg() {
+  cat > "$WORK/icon.svg" <<'EOF'
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#0000ff"/></svg>
+EOF
+  rsvg-convert -o "$WORK/icon.png" "$WORK/icon.svg" || { echo "FAIL: rsvg-convert"; return 1; }
+  [ -s "$WORK/icon.png" ] || { echo "FAIL: empty PNG output"; return 1; }
+  echo "OK: rsvg-convert produced $(stat -c '%s' "$WORK/icon.png") bytes"
+}
+
+test_ssh() {
+  ssh -V 2>&1 | grep -qi OpenSSH || { echo "FAIL: ssh -V"; return 1; }
+  echo "OK: ssh client"
 }
 
 check_desktop_commands() {
@@ -181,9 +314,24 @@ dump_environment | tee -a "$LOG_FILE"
 run_step "inner_environment" check_identity
 run_step "writable_user_paths" check_writable_dirs
 run_step "user_commands" check_commands \
-  bash env curl wget git jq rg node npm tar xz gzip patch bwrap firefox
+  bash env cat chmod chown stat install cp diff sed grep sort tee \
+  gcc g++ make meson ninja pkg-config \
+  git curl wget jq rg tar xz gzip patch ssh node npm rsvg-convert bwrap firefox
 run_step "user_command_versions" check_versions \
-  bash curl wget git jq rg node npm tar xz gzip bwrap firefox
+  gcc g++ make meson ninja pkg-config \
+  git curl wget jq rg tar xz gzip bwrap firefox node npm rsvg-convert
+run_step "core_tools_functional" test_core_tools
+run_step "git_functional" test_git
+run_step "curl_wget_functional" test_curl_wget
+run_step "jq_ripgrep_functional" test_jq_ripgrep
+run_step "archive_tools_functional" test_archive_tools
+run_step "patch_functional" test_patch
+run_step "compilers_functional" test_compilers
+run_step "make_functional" test_make
+run_step "meson_ninja_functional" test_meson_ninja
+run_step "node_npm_functional" test_node_npm
+run_step "rsvg_functional" test_rsvg
+run_step "ssh_functional" test_ssh
 run_step "desktop_commands" check_desktop_commands
 run_step "workbuddy_paths" check_workbuddy_paths
 run_step "firefox_version" check_firefox_version

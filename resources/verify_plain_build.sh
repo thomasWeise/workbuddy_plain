@@ -11,6 +11,7 @@ set -o errexit
 LOG_FILE="/tmp/workbuddy_plain_verification.log"
 FINAL_LOG="/home/user/workbuddy_plain_verification.log"
 INNER="/tmp/verify_plain_inner.sh"
+VERSION_REPORT="/home/user/workbuddy_plain_versions.md"
 CURRENT_STEP="startup"
 PASSED_STEPS=()
 SKIPPED_STEPS=()
@@ -88,6 +89,19 @@ check_commands() {
   done
 }
 
+check_packages() {
+  local pkg version
+  for pkg in "$@"; do
+    version="$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null || true)"
+    if [ -n "$version" ]; then
+      log "  PACKAGE OK: $pkg $version"
+    else
+      log "  PACKAGE FAIL: $pkg not installed"
+      return 1
+    fi
+  done
+}
+
 check_paths() {
   local path
   for path in "$@"; do
@@ -121,7 +135,7 @@ dump_file() {
   local path="$2"
   log "FILE DUMP START: $label ($path)"
   if [ -r "$path" ]; then
-    sed -n '1,240p' "$path" | tee -a "$LOG_FILE"
+    sed -n '1,400p' "$path" | tee -a "$LOG_FILE"
     log "FILE DUMP END: $label"
   else
     log "FILE DUMP FAIL: $label is not readable"
@@ -137,27 +151,28 @@ log "User: $(id)"
 log "Inner script: $INNER"
 log "Log file: $LOG_FILE"
 log "Final log: $FINAL_LOG"
+log "Version report: $VERSION_REPORT"
 
 run_step "static_commands" check_commands \
-  bash env cat chmod chown stat install cp dpkg-query sed grep sort tee \
+  bash env cat chmod chown stat install cp diff sed grep sort tee \
   setpriv su dbus-daemon dbus-run-session capsh \
-  curl wget git jq rg tar xz gzip patch ssh node npm firefox bwrap
+  gcc g++ make meson ninja pkg-config \
+  git curl wget jq rg tar xz gzip patch ssh node npm \
+  rsvg-convert firefox bwrap
 
-run_step "workbuddy_package" bash -c '
-  version="$(dpkg-query -W -f=\"\${Version}\" workbuddy 2>/dev/null || true)"
-  if [ -z "$version" ]; then
-    echo "FAIL: dpkg package workbuddy is not installed"
-    exit 1
-  fi
-  echo "OK: workbuddy package version $version"
-'
+run_step "required_packages" check_packages \
+  build-essential gcc g++ make libc6-dev meson ninja-build pkg-config libcap-dev \
+  git curl wget jq ripgrep xz-utils patch openssh-client \
+  librsvg2-2 librsvg2-common librsvg2-bin dbus dbus-x11
+
+run_step "workbuddy_package" check_packages workbuddy
 
 run_step "required_paths" check_paths \
   /opt/WorkBuddy/workbuddy \
   /opt/firefox/firefox \
   /usr/local/bin/start_session.sh \
   /usr/local/bin/start_workbuddy.sh \
-  /home/user/workbuddy_plain_versions.md
+  "$VERSION_REPORT"
 
 run_step "setuid_modes" check_modes \
   /usr/bin/bwrap 4755 \
@@ -172,7 +187,7 @@ run_step "version_report" bash -c '
   echo "OK: version report has $(wc -l < "$report") lines"
 '
 
-run_step "version_report_dump" dump_file "plain version report" /home/user/workbuddy_plain_versions.md
+run_step "version_report_dump" dump_file "plain version report" "$VERSION_REPORT"
 
 CURRENT_STEP="user_runtime_preparation"
 log "STEP START: $CURRENT_STEP"

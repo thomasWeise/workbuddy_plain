@@ -41,6 +41,7 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
         dbus \
         dbus-x11 \
         desktop-file-utils \
+        diffutils \
         dunst \
         libdbus-glib-1-2 \
         git \
@@ -71,6 +72,7 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
 		libnss3 \
         libpango-1.0-0 \
         librsvg2-2 \
+        librsvg2-bin \
         librsvg2-common \
 		libsecret-1-0 \
 		libxcb-dri3-0 \

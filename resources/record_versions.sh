@@ -1,10 +1,10 @@
 #!/bin/bash -
 
 # Turn on strict error handling, so that the script fails as soon as something goes wrong.
-set -o pipefail  # trace ERR through pipes
-set -o errtrace  # trace ERR through 'time command' and other functions
-set -o nounset   # set -u : exit the script if an uninitialized variable is used
-set -o errexit   # set -e : exit the script if any statement returns a non-true value
+set -o pipefail
+set -o errtrace
+set -o nounset
+set -o errexit
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now recording plain-image tool versions."
 
@@ -82,16 +82,30 @@ record_mode() {
 }
 
 # ---------------------------------------------------------------------------
-# Functionality checks
+# Functionality checks: presence of all critical tools
 # ---------------------------------------------------------------------------
-for cmd in bash env curl wget git jq rg bwrap tar xz gzip node npm dbus-daemon firefox; do
+for cmd in bash env cat chmod chown stat install cp diff sed grep sort tee \
+           dpkg-query setpriv capsh \
+           gcc g++ make meson ninja pkg-config \
+           git curl wget jq rg tar xz gzip patch ssh node npm \
+           dbus-daemon dbus-run-session rsvg-convert bwrap firefox; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: critical command '$cmd' is missing." >&2
     exit 1
   fi
 done
 
-for path in /opt/WorkBuddy/workbuddy /usr/local/bin/start_session.sh /usr/local/bin/start_workbuddy.sh; do
+for pkg in build-essential gcc g++ make libc6-dev meson ninja-build pkg-config \
+           libcap-dev git curl wget jq ripgrep xz-utils patch openssh-client \
+           librsvg2-2 librsvg2-common librsvg2-bin dbus dbus-x11; do
+  if [ -z "$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null || true)" ]; then
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: critical package '$pkg' is missing." >&2
+    exit 1
+  fi
+done
+
+for path in /opt/WorkBuddy/workbuddy /usr/local/bin/start_session.sh \
+            /usr/local/bin/start_workbuddy.sh; do
   if [ ! -x "$path" ]; then
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: critical executable '$path' is missing." >&2
     exit 1
@@ -119,20 +133,83 @@ fi
 printf -- '- Linux distribution, %s, /etc/os-release\n' "$PRETTY_NAME" >> "$TMP"
 record_cmd "shell" yes bash --version
 record_cmd "coreutils/env" yes /usr/bin/env --version
-record_cmd "curl" yes curl --version
-record_cmd "wget" yes wget --version
-record_cmd "git" yes git --version
-record_cmd "jq" yes jq --version
-record_cmd "ripgrep" yes rg --version
-record_cmd "bubblewrap" yes bwrap --version
-record_mode "bubblewrap mode" /usr/bin/bwrap
-record_cmd "Node.js" yes node --version
-record_cmd "npm" yes npm --version
+record_cmd "coreutils/install" yes install --version
+record_cmd "coreutils/stat" yes stat --version
+record_cmd "diffutils" yes diff --version
 record_cmd "tar" yes tar --version
 record_cmd "xz" yes xz --version
 record_cmd "gzip" yes gzip --version
-record_cmd "patch" no patch --version
-record_cmd "OpenSSH" no ssh -V
+record_cmd "patch" yes patch --version
+record_dpkg "coreutils" "coreutils"
+record_dpkg "diffutils" "diffutils"
+record_dpkg "xz-utils" "xz-utils"
+record_dpkg "gzip" "gzip"
+record_dpkg "tar" "tar"
+
+# ---------------------------------------------------------------------------
+# Build toolchain
+# ---------------------------------------------------------------------------
+section "Build Toolchain"
+record_dpkg "build-essential" "build-essential"
+record_dpkg "libc6-dev" "libc6-dev"
+record_cmd "GCC" yes gcc --version
+record_cmd "G++" yes g++ --version
+record_cmd "GNU make" yes make --version
+record_cmd "GNU ar" yes ar --version
+record_cmd "GNU ld" yes ld --version
+record_cmd "Meson" yes meson --version
+record_cmd "Ninja" yes ninja --version
+record_cmd "pkg-config" yes pkg-config --version
+record_dpkg "gcc" "gcc"
+record_dpkg "g++" "g++"
+record_dpkg "make" "make"
+record_dpkg "meson" "meson"
+record_dpkg "ninja-build" "ninja-build"
+record_dpkg "pkg-config" "pkg-config"
+record_dpkg "libcap-dev" "libcap-dev"
+
+# ---------------------------------------------------------------------------
+# Network, text, and repository tools
+# ---------------------------------------------------------------------------
+section "Network, Text, and Repository Tools"
+record_cmd "git" yes git --version
+record_cmd "curl" yes curl --version
+record_cmd "wget" yes wget --version
+record_cmd "jq" yes jq --version
+record_cmd "ripgrep" yes rg --version
+record_cmd "OpenSSH" yes ssh -V
+record_dpkg "git" "git"
+record_dpkg "curl" "curl"
+record_dpkg "wget" "wget"
+record_dpkg "jq" "jq"
+record_dpkg "ripgrep" "ripgrep"
+record_dpkg "openssh-client" "openssh-client"
+
+# ---------------------------------------------------------------------------
+# JavaScript
+# ---------------------------------------------------------------------------
+section "JavaScript"
+record_cmd "Node.js" yes node --version
+record_cmd "npm" yes npm --version
+record_dpkg "nodejs" "nodejs"
+record_dpkg "npm" "npm"
+
+# ---------------------------------------------------------------------------
+# Graphics
+# ---------------------------------------------------------------------------
+section "Graphics"
+record_cmd "librsvg converter" yes rsvg-convert --version
+record_dpkg "librsvg2-2" "librsvg2-2"
+record_dpkg "librsvg2-common" "librsvg2-common"
+record_dpkg "librsvg2-bin" "librsvg2-bin"
+
+# ---------------------------------------------------------------------------
+# Bubblewrap
+# ---------------------------------------------------------------------------
+section "Bubblewrap"
+record_cmd "Bubblewrap" yes bwrap --version
+record_mode "Bubblewrap mode" /usr/bin/bwrap
+printf -- '- Bubblewrap source, %s\n' "upstream v0.11.2 built with -Dsupport_setuid=true (set by resources/install_bwrap_setuid.sh)" >> "$TMP"
 
 # ---------------------------------------------------------------------------
 # WorkBuddy and browser
@@ -151,7 +228,7 @@ record_path "Firefox installation" /opt/firefox/firefox
 # ---------------------------------------------------------------------------
 section "Desktop Session and X11"
 record_cmd "D-Bus daemon" yes dbus-daemon --version
-record_cmd "D-Bus session launcher" no dbus-run-session --version
+record_cmd "D-Bus session launcher" yes dbus-run-session --version
 record_path "xauth" /usr/bin/xauth
 record_path "xrandr" /usr/bin/xrandr
 record_path "xset" /usr/bin/xset
@@ -159,9 +236,14 @@ record_path "xdg-open" /usr/bin/xdg-open
 record_path "xdg-desktop-portal" /usr/libexec/xdg-desktop-portal
 record_path "xdg-desktop-portal-gtk" /usr/libexec/xdg-desktop-portal-gtk
 record_path "dunst" /usr/bin/dunst
+record_dpkg "dbus" "dbus"
+record_dpkg "dbus-x11" "dbus-x11"
+record_dpkg "x11-utils" "x11-utils"
+record_dpkg "x11-xserver-utils" "x11-xserver-utils"
+record_dpkg "xdg-utils" "xdg-utils"
 
 # ---------------------------------------------------------------------------
-# Installed Debian packages
+# Complete Debian package inventory
 # ---------------------------------------------------------------------------
 section "Installed Debian Packages"
 dpkg-query -W -f='- ${binary:Package}, ${Version}\n' 2>/dev/null | sort >> "$TMP" || true
