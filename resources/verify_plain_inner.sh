@@ -208,47 +208,29 @@ NODE
 }
 
 test_address_space() {
-  cat > "$WORK/address_space.c" <<'EOF'
-#include <errno.h>
-#include <stdio.h>
-#include <string.h>
-#include <sys/mman.h>
-#include <sys/resource.h>
+  python3 - <<'PY'
+import mmap
+import resource
 
-int main(void) {
-  struct rlimit rl;
-  const unsigned long long need = 6ULL * 1024ULL * 1024ULL * 1024ULL;
+need = 6 * 1024 * 1024 * 1024
+soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+print(f"RLIMIT_AS soft={soft} hard={hard}")
+if soft != resource.RLIM_INFINITY and soft < need:
+    print("FAIL: RLIMIT_AS soft limit is below 6 GiB")
+    raise SystemExit(1)
+flags = mmap.MAP_PRIVATE
+anonymous = getattr(mmap, "MAP_ANONYMOUS", getattr(mmap, "MAP_ANON", 0))
+noreserve = getattr(mmap, "MAP_NORESERVE", 0)
+flags |= anonymous | noreserve
 
-  if (getrlimit(RLIMIT_AS, &rl) != 0) {
-    fprintf(stderr, "FAIL: getrlimit(RLIMIT_AS) failed: %s\n", strerror(errno));
-    return 1;
-  }
-
-  printf("RLIMIT_AS soft=%llu hard=%llu\n",
-         (unsigned long long)rl.rlim_cur,
-         (unsigned long long)rl.rlim_max);
-
-  if (rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < need) {
-    fprintf(stderr, "FAIL: RLIMIT_AS soft limit is below 6 GiB\n");
-    return 1;
-  }
-
-  void *p = mmap(NULL, (size_t)need, PROT_NONE,
-                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-  if (p == MAP_FAILED) {
-    fprintf(stderr, "FAIL: could not reserve 6 GiB virtual address space: %s\n",
-            strerror(errno));
-    return 1;
-  }
-
-  printf("OK: reserved 6 GiB virtual address space at %p\n", p);
-  munmap(p, (size_t)need);
-  return 0;
-}
-EOF
-
-  gcc -O2 -Wall -Wextra -o "$WORK/address_space" "$WORK/address_space.c"
-  "$WORK/address_space"
+try:
+    p = mmap.mmap(-1, need, flags=flags, prot=mmap.PROT_NONE)
+except OSError as e:
+    print(f"FAIL: could not reserve 6 GiB virtual address space: {e}")
+    raise SystemExit(1)
+print("OK: reserved 6 GiB virtual address space")
+p.close()
+PY
 }
 
 test_core_tools() {
@@ -351,45 +333,6 @@ test_patch() {
   patch -p0 -o patched.txt f.txt < change.diff >/dev/null || { echo "FAIL: patch"; return 1; }
   grep -q '^two$' patched.txt || { echo "FAIL: patched output"; return 1; }
   echo "OK: diff and patch"
-}
-
-test_compilers() {
-  cat > "$WORK/hello.c" <<'EOF'
-#include <stdio.h>
-int main(void) { puts("c-ok"); return 0; }
-EOF
-  gcc -o "$WORK/hello-c" "$WORK/hello.c" || { echo "FAIL: gcc compile"; return 1; }
-  [ "$("$WORK/hello-c")" = "c-ok" ] || { echo "FAIL: gcc run"; return 1; }
-
-  cat > "$WORK/hello.cpp" <<'EOF'
-#include <iostream>
-int main() { std::cout << "cpp-ok" << std::endl; return 0; }
-EOF
-  g++ -o "$WORK/hello-cpp" "$WORK/hello.cpp" || { echo "FAIL: g++ compile"; return 1; }
-  [ "$("$WORK/hello-cpp")" = "cpp-ok" ] || { echo "FAIL: g++ run"; return 1; }
-  echo "OK: gcc and g++ compile/run"
-}
-
-test_make() {
-  mkdir -p "$WORK/maketest" || return 1
-  cp "$WORK/hello.c" "$WORK/maketest/hello.c" || return 1
-  printf 'hello: hello.c\n\t$(CC) -o hello hello.c\n' > "$WORK/maketest/Makefile" || return 1
-  make -C "$WORK/maketest" >/dev/null || { echo "FAIL: make"; return 1; }
-  [ "$("$WORK/maketest/hello")" = "c-ok" ] || { echo "FAIL: make output"; return 1; }
-  echo "OK: make builds and runs"
-}
-
-test_meson_ninja() {
-  mkdir -p "$WORK/mesonsrc" || return 1
-  cp "$WORK/hello.c" "$WORK/mesonsrc/main.c" || return 1
-  cat > "$WORK/mesonsrc/meson.build" <<'EOF'
-project('verify_plain', 'c')
-executable('verify_hello', 'main.c')
-EOF
-  meson setup "$WORK/mesonbuild" "$WORK/mesonsrc" >/dev/null || { echo "FAIL: meson setup"; return 1; }
-  ninja -C "$WORK/mesonbuild" >/dev/null || { echo "FAIL: ninja"; return 1; }
-  [ "$("$WORK/mesonbuild/verify_hello")" = "c-ok" ] || { echo "FAIL: meson binary"; return 1; }
-  echo "OK: meson/ninja project builds and runs"
 }
 
 test_node_npm() {
@@ -664,21 +607,16 @@ run_step "direct_command_execution" test_direct_command_execution
 run_step "app_asar_not_forcing_sandbox" check_app_asar_not_forcing_sandbox
 run_step "address_space_regression" test_address_space
 run_step "user_commands" check_commands \
-  bash env cat chmod chown stat install cp diff sed grep sort tee capsh timeout \
-  gcc g++ make meson ninja pkg-config \
+  bash env cat chmod chown stat install cp diff sed grep sort tee capsh timeout python3 \
   git curl wget jq rg tar xz gzip patch ssh node npm rsvg-convert firefox
 run_step "user_command_versions" check_versions \
-  gcc g++ make meson ninja pkg-config \
-  git curl wget jq rg tar xz gzip firefox node npm rsvg-convert
+  python3 git curl wget jq rg tar xz gzip firefox node npm rsvg-convert
 run_step "core_tools_functional" test_core_tools
 run_step "git_functional" test_git
 run_step "curl_wget_functional" test_curl_wget
 run_step "jq_ripgrep_functional" test_jq_ripgrep
 run_step "archive_tools_functional" test_archive_tools
 run_step "patch_functional" test_patch
-run_step "compilers_functional" test_compilers
-run_step "make_functional" test_make
-run_step "meson_ninja_functional" test_meson_ninja
 run_step "node_npm_functional" test_node_npm
 run_step "rsvg_functional" test_rsvg
 run_step "ssh_functional" test_ssh

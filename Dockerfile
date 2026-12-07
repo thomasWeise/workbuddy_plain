@@ -36,7 +36,6 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
 	apt-get install -y --fix-missing --no-install-recommends \
         adwaita-icon-theme \
         adwaita-icon-theme-full \
-        build-essential \
         ca-certificates \
         curl \
         dbus \
@@ -60,7 +59,6 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
         libatk-bridge2.0-0 \
         libcanberra-gtk3-module \
         libcairo2 \
-        libcap-dev \
         libcups2 \
 		libgbm1 \
 		libdrm2 \
@@ -84,13 +82,11 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
 		libxrandr2 \
 		libxss1 \
         libxt6 \
-        meson \
-        ninja-build \
         nodejs \
         npm \
         openssh-client \
         patch \
-        pkg-config \
+        python3 \
         ripgrep \
         shared-mime-info \
         wget \

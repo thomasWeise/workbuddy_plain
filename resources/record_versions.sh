@@ -85,8 +85,7 @@ record_mode() {
 # Functionality checks: presence of all critical tools
 # ---------------------------------------------------------------------------
 for cmd in bash env cat chmod chown stat install cp diff sed grep sort tee \
-           dpkg-query setpriv \
-           gcc g++ make meson ninja pkg-config \
+           dpkg-query setpriv python3 \
            git curl wget jq rg tar xz gzip patch ssh node npm \
            dbus-daemon dbus-run-session rsvg-convert firefox; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
@@ -95,8 +94,7 @@ for cmd in bash env cat chmod chown stat install cp diff sed grep sort tee \
   fi
 done
 
-for pkg in build-essential gcc g++ make libc6-dev meson ninja-build pkg-config \
-           libcap-dev git curl wget jq ripgrep xz-utils patch openssh-client \
+for pkg in python3 git curl wget jq ripgrep xz-utils patch openssh-client \
            librsvg2-2 librsvg2-common librsvg2-bin dbus dbus-x11; do
   if [ -z "$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null || true)" ]; then
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: critical package '$pkg' is missing." >&2
@@ -153,29 +151,8 @@ record_dpkg "diffutils" "diffutils"
 record_dpkg "xz-utils" "xz-utils"
 record_dpkg "gzip" "gzip"
 record_dpkg "tar" "tar"
-record_cmd "Python 3" no python3 --version
-
-# ---------------------------------------------------------------------------
-# Build toolchain
-# ---------------------------------------------------------------------------
-section "Build Toolchain"
-record_dpkg "build-essential" "build-essential"
-record_dpkg "libc6-dev" "libc6-dev"
-record_cmd "GCC" yes gcc --version
-record_cmd "G++" yes g++ --version
-record_cmd "GNU make" yes make --version
-record_cmd "GNU ar" yes ar --version
-record_cmd "GNU ld" yes ld --version
-record_cmd "Meson" yes meson --version
-record_cmd "Ninja" yes ninja --version
-record_cmd "pkg-config" yes pkg-config --version
-record_dpkg "gcc" "gcc"
-record_dpkg "g++" "g++"
-record_dpkg "make" "make"
-record_dpkg "meson" "meson"
-record_dpkg "ninja-build" "ninja-build"
-record_dpkg "pkg-config" "pkg-config"
-record_dpkg "libcap-dev" "libcap-dev"
+record_cmd "Python 3" yes python3 --version
+record_dpkg "python3" "python3"
 
 # ---------------------------------------------------------------------------
 # Network, text, and repository tools

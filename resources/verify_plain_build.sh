@@ -148,14 +148,12 @@ log "Version report: $VERSION_REPORT"
 
 run_step "static_commands" check_commands \
   bash env cat chmod chown stat install cp diff sed grep sort tee \
-  setpriv su dbus-daemon dbus-run-session capsh \
-  gcc g++ make meson ninja pkg-config \
+  setpriv su dbus-daemon dbus-run-session capsh python3 \
   git curl wget jq rg tar xz gzip patch ssh node npm \
   rsvg-convert firefox
 
 run_step "required_packages" check_packages \
-  build-essential gcc g++ make libc6-dev meson ninja-build pkg-config libcap-dev \
-  git curl wget jq ripgrep xz-utils patch openssh-client \
+  python3 git curl wget jq ripgrep xz-utils patch openssh-client \
   librsvg2-2 librsvg2-common librsvg2-bin dbus dbus-x11
 
 run_step "workbuddy_package" check_packages workbuddy
