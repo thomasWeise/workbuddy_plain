@@ -208,11 +208,17 @@ PASSED_STEPS+=("$CURRENT_STEP")
 CURRENT_STEP="capability_detection"
 log "STEP START: $CURRENT_STEP"
 capsh --print 2>&1 | tee -a "$LOG_FILE" || true
-CAP_SYS_ADMIN_AVAILABLE=0
-if capsh --has-b=cap_sys_admin >/dev/null 2>&1; then
-  CAP_SYS_ADMIN_AVAILABLE=1
-fi
-log "OK: CAP_SYS_ADMIN in bounding set = $CAP_SYS_ADMIN_AVAILABLE"
+REQUIRED_CAPS=(cap_sys_admin cap_sys_chroot cap_setuid cap_setgid cap_net_admin cap_sys_ptrace)
+BWRAP_CAPS_AVAILABLE=1
+for cap in "${REQUIRED_CAPS[@]}"; do
+  if capsh --has-b="$cap" >/dev/null 2>&1; then
+    log "OK: $cap in bounding set"
+  else
+    log "WARN: $cap missing from bounding set"
+    BWRAP_CAPS_AVAILABLE=0
+  fi
+done
+log "OK: Bubblewrap-required capabilities available = $BWRAP_CAPS_AVAILABLE"
 log "STEP PASS: $CURRENT_STEP"
 PASSED_STEPS+=("$CURRENT_STEP")
 
@@ -231,18 +237,18 @@ log "RESULT: direct bubblewrap exit code = $BWRAP_RC"
 if [ "$BWRAP_RC" -eq 0 ]; then
   log "STEP PASS: $CURRENT_STEP"
   PASSED_STEPS+=("$CURRENT_STEP")
-elif [ "$CAP_SYS_ADMIN_AVAILABLE" -eq 0 ]; then
-  skip_step "$CURRENT_STEP" "CAP_SYS_ADMIN is absent in this build environment; full runtime sandbox verification requires docker run --cap-add SYS_ADMIN"
+elif [ "$BWRAP_CAPS_AVAILABLE" -eq 0 ]; then
+  skip_step "$CURRENT_STEP" "Bubblewrap-required capabilities are absent in this build environment; full runtime sandbox verification requires docker run --cap-add SYS_ADMIN --cap-add NET_ADMIN --cap-add SYS_PTRACE"
 else
-  log "STEP FAIL: $CURRENT_STEP (bubblewrap failed although CAP_SYS_ADMIN is available)"
+  log "STEP FAIL: $CURRENT_STEP (bubblewrap failed although all required capabilities are available)"
   print_summary
   exit "$BWRAP_RC"
 fi
 
-if [ "$CAP_SYS_ADMIN_AVAILABLE" -eq 1 ]; then
+if [ "$BWRAP_CAPS_AVAILABLE" -eq 1 ]; then
   run_step "full_start_session" /usr/local/bin/start_session.sh "$INNER"
 else
-  skip_step "full_start_session" "CAP_SYS_ADMIN is absent; start_session.sh requires the runtime capability handoff"
+  skip_step "full_start_session" "Bubblewrap-required capabilities are absent; start_session.sh requires the runtime capability handoff"
 fi
 
 run_step "build_safe_session" \

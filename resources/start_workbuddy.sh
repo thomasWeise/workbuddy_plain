@@ -10,10 +10,10 @@ echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Printing some diagnostics."
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): The current user is '$(id -un)', which should be 'user'."
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Current capabilities (capsh 'Current:'; the process effective set) are '$(/usr/sbin/capsh --print | grep -m1 '^Current:' || true)'.
-Expected: cap_sys_admin plus cap_chown, cap_dac_override, cap_fowner, cap_fsetid, cap_kill, cap_setgid, cap_setuid, cap_setpcap, cap_net_bind_service, cap_net_raw, cap_sys_chroot, cap_mknod, cap_audit_write and cap_setfcap."
+Expected: cap_sys_admin, cap_sys_chroot, cap_net_admin, cap_setuid, cap_setgid, cap_sys_ptrace plus cap_chown, cap_dac_override, cap_fowner, cap_fsetid, cap_kill, cap_setpcap, cap_net_bind_service, cap_net_raw, cap_mknod, cap_audit_write and cap_setfcap."
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Ambient capabilities (capsh 'Ambient set') are '$(/usr/sbin/capsh --print | grep -m1 '^Ambient set' || true)'.
-Expected: the same list; an empty 'Ambient set =' means the setpriv --ambient-caps handoff in start_session.sh failed."
+Expected: the same list, including cap_sys_admin, cap_sys_chroot, cap_net_admin, cap_setuid, cap_setgid and cap_sys_ptrace; an empty 'Ambient set =' means the setpriv --ambient-caps handoff in start_session.sh failed."
 
 /usr/sbin/capsh --has-a=cap_sys_admin || echo "WARNING: cap_sys_admin not ambient."
 

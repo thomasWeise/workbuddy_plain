@@ -12,6 +12,7 @@ LOG_FILE="/tmp/workbuddy_plain_inner_verification.log"
 CURRENT_STEP="startup"
 PASSED_STEPS=()
 SKIPPED_STEPS=()
+REQUIRED_CAPS=(cap_sys_admin cap_sys_chroot cap_setuid cap_setgid cap_net_admin cap_sys_ptrace)
 WORK="$(mktemp -d "$HOME/.verify_plain.XXXXXX")"
 HTTP_SERVER_PID=""
 cleanup() {
@@ -87,13 +88,17 @@ dump_environment() {
   echo "XAUTHORITY: ${XAUTHORITY:-<unset>}"
   echo "DBUS_SESSION_BUS_ADDRESS: ${DBUS_SESSION_BUS_ADDRESS:-<unset>}"
   echo "WB_SANDBOX_BACKEND: ${WB_SANDBOX_BACKEND:-<unset>}"
-  if command -v capsh >/dev/null 2>&1 && capsh --has-b=cap_sys_admin >/dev/null 2>&1; then
-    echo "CAP_SYS_ADMIN in bounding set: yes"
-  else
-    echo "CAP_SYS_ADMIN in bounding set: no"
-  fi
   if command -v capsh >/dev/null 2>&1; then
+    for cap in "${REQUIRED_CAPS[@]}"; do
+      if capsh --has-b="$cap" >/dev/null 2>&1; then
+        echo "$cap in bounding set: yes"
+      else
+        echo "$cap in bounding set: no"
+      fi
+    done
     capsh --print 2>&1 | sed -n '1,12p'
+  else
+    echo "capsh not available; cannot enumerate capability set"
   fi
   echo "WORK directory: $WORK"
 }
@@ -352,8 +357,17 @@ run_bwrap_attempt() {
     echo "OK: inner bubblewrap sandbox launched"
     return 0
   fi
-  if command -v capsh >/dev/null 2>&1 && capsh --has-b=cap_sys_admin >/dev/null 2>&1; then
-    echo "FAIL: inner bubblewrap launch failed although CAP_SYS_ADMIN is available"
+  local caps_available=1
+  local cap
+  if command -v capsh >/dev/null 2>&1; then
+    for cap in "${REQUIRED_CAPS[@]}"; do
+      capsh --has-b="$cap" >/dev/null 2>&1 || caps_available=0
+    done
+  else
+    caps_available=0
+  fi
+  if [ "$caps_available" -eq 1 ]; then
+    echo "FAIL: inner bubblewrap launch failed although all required capabilities are available"
     return 1
   fi
   echo "WARN: inner bubblewrap launch failed; capability context is classified by the root verifier"

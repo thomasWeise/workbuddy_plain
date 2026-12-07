@@ -74,6 +74,8 @@ docker run -it --rm \
   --name workbuddy_plain \
   --network host \
   --cap-add SYS_ADMIN \
+  --cap-add NET_ADMIN \
+  --cap-add SYS_PTRACE \
   --shm-size=1g \
   -e DISPLAY=$DISPLAY \
   -v /tmp/.X11-unix:/tmp/.X11-unix \

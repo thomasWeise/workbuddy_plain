@@ -34,7 +34,7 @@ for crashpad in "/home/user/.workbuddy/app/Crashpad" "/home/user/.workbuddy/app/
   chown -R user:user "$crashpad"
 done
 
-CAPS="+sys_admin,+sys_chroot,+setuid,+setgid,+chown,+dac_override,+fowner,+fsetid,+kill,+setpcap,+net_bind_service,+net_raw,+mknod,+audit_write,+setfcap"
+CAPS="+sys_admin,+sys_chroot,+setuid,+setgid,+chown,+dac_override,+fowner,+fsetid,+kill,+setpcap,+net_bind_service,+net_admin,+net_raw,+mknod,+audit_write,+setfcap,+sys_ptrace"
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): We need to pass "$CAPS" to the session."
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching session and executing '$inner'."
