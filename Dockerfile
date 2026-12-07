@@ -17,6 +17,7 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     --mount=type=bind,source=resources/install_firefox_root.sh,target=/tmp/install_firefox_root.sh \
     --mount=type=bind,source=resources/install_firefox_user.sh,target=/tmp/install_firefox_user.sh \
     --mount=type=bind,source=resources/install_workbuddy.sh,target=/tmp/install_workbuddy.sh \
+    --mount=type=bind,source=resources/record_versions.sh,target=/tmp/record_versions.sh \
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Welcome to building the plain WorkBuddy Image." &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): First we update the apt-cache." &&\
     apt-get -y update &&\
@@ -109,6 +110,10 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Enabling Bubblewrap's supported privileged mode." &&\
     chown root:root /usr/bin/bwrap &&\
     chmod 4755 /usr/bin/bwrap &&\
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Collecting all versions." &&\
+    su user -c "/bin/bash /tmp/record_versions.sh" &&\
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now dumping all versions of all installed tools." &&\
+    cat /home/user/workbuddy_plain_versions.md &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): All is done, we built the image workbuddy_plain."
 
 # This is needed so that we can share the display and actually start the GUI.
