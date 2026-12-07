@@ -209,7 +209,9 @@ NODE
 
 test_address_space() {
   python3 - <<'PY'
+import ctypes
 import mmap
+import os
 import resource
 
 need = 6 * 1024 * 1024 * 1024
@@ -218,18 +220,30 @@ print(f"RLIMIT_AS soft={soft} hard={hard}")
 if soft != resource.RLIM_INFINITY and soft < need:
     print("FAIL: RLIMIT_AS soft limit is below 6 GiB")
     raise SystemExit(1)
-flags = mmap.MAP_PRIVATE
-anonymous = getattr(mmap, "MAP_ANONYMOUS", getattr(mmap, "MAP_ANON", 0))
-noreserve = getattr(mmap, "MAP_NORESERVE", 0)
-flags |= anonymous | noreserve
 
-try:
-    p = mmap.mmap(-1, need, flags=flags, prot=mmap.PROT_NONE)
-except OSError as e:
-    print(f"FAIL: could not reserve 6 GiB virtual address space: {e}")
+# Python's mmap module does not expose PROT_NONE, and mmap(-1, ...) with
+# explicit flags/prot fails with EBADF on some Python 3.14 builds. Call
+# mmap(2) directly so the test keeps the original C semantics.
+flags = mmap.MAP_PRIVATE
+flags |= getattr(mmap, "MAP_ANONYMOUS", getattr(mmap, "MAP_ANON", 0))
+flags |= getattr(mmap, "MAP_NORESERVE", 0)
+prot_none = 0
+
+libc = ctypes.CDLL(None, use_errno=True)
+mmap_fn = libc.mmap
+mmap_fn.restype = ctypes.c_void_p
+mmap_fn.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int,
+                    ctypes.c_int, ctypes.c_int, ctypes.c_long]
+munmap_fn = libc.munmap
+munmap_fn.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+
+addr = mmap_fn(None, need, prot_none, flags, -1, 0)
+if addr is None or addr == ctypes.c_void_p(-1).value:
+    err = ctypes.get_errno()
+    print(f"FAIL: could not reserve 6 GiB virtual address space: {os.strerror(err)}")
     raise SystemExit(1)
 print("OK: reserved 6 GiB virtual address space")
-p.close()
+munmap_fn(ctypes.c_void_p(addr), need)
 PY
 }
 
