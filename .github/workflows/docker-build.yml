@@ -65,7 +65,13 @@ jobs:
 
       - name: Verify full session with runtime capabilities
         run: |
+          inner="$PWD/resources/verify_plain_inner.sh"
+          if [ ! -f "$inner" ]; then
+            echo "::error::inner verification script not found at $inner"
+            exit 1
+          fi
+      
           docker run --rm --cap-add SYS_ADMIN \
-            -v "$PWD/workbuddy_plain/resources/verify_plain_inner.sh:/tmp/verify_plain_inner.src:ro" \
+            -v "$inner:/tmp/verify_plain_inner.src:ro" \
             workbuddy_plain:test \
             /bin/bash -c 'install -m 0755 /tmp/verify_plain_inner.src /tmp/verify_plain_inner.sh && exec /usr/local/bin/start_session.sh /tmp/verify_plain_inner.sh'
