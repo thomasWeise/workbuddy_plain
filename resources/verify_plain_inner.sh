@@ -449,6 +449,8 @@ workbuddy_cli() {
       SHELL=/bin/bash \
       ENABLE_LINUX_SANDBOX_CLI=0 \
       WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI=0 \
+      CODEBUDDY_FORCE_LITE_WB_BUNDLE=1 \
+      CODEBUDDY_FORCE_HEADLESS_BUNDLE=1 \
       ELECTRON_RUN_AS_NODE=1 \
       "$WB" "$WB_CLI" "$@"
 }
@@ -600,7 +602,14 @@ const child = spawn("/opt/WorkBuddy/workbuddy", [
   "--acp",
   "--acp-transport",
   "stdio"
-], { cwd, env: process.env, stdio: ["pipe", "pipe", "pipe"] });
+], { cwd, env: {
+  ...process.env,
+  ENABLE_LINUX_SANDBOX_CLI: "0",
+  WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI: "0",
+  CODEBUDDY_FORCE_LITE_WB_BUNDLE: "1",
+  CODEBUDDY_FORCE_HEADLESS_BUNDLE: "1",
+  ELECTRON_RUN_AS_NODE: "1"
+}, stdio: ["pipe", "pipe", "pipe"] });
 let buf = "";
 const timer = setTimeout(() => { console.error("ACP timeout"); child.kill("SIGKILL"); process.exit(2); }, 30000);
 function send(o) { child.stdin.write(JSON.stringify(o) + "\n"); }
