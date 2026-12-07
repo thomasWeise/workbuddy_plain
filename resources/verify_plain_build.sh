@@ -165,6 +165,7 @@ run_step "required_paths" check_paths \
   /opt/firefox/firefox \
   /usr/local/bin/start_session.sh \
   /usr/local/bin/start_workbuddy.sh \
+  /usr/local/bin/ensure_allow_unsandboxed.mjs \
   "$VERSION_REPORT"
 
 run_step "privilege_modes" check_modes \
