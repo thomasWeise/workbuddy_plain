@@ -15,6 +15,7 @@ ENV WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI=0
 
 COPY resources/start_workbuddy.sh /usr/local/bin/start_workbuddy.sh
 COPY resources/start_session.sh /usr/local/bin/start_session.sh
+COPY resources/ensure_allow_unsandboxed.mjs /usr/local/bin/ensure_allow_unsandboxed.mjs
 
 RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     --mount=type=bind,source=firefox.tar.xz,target=/tmp/firefox.tar.xz \
