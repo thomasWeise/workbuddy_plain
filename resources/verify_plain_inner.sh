@@ -481,7 +481,7 @@ check_workbuddy_cli_offline() {
 }
 
 check_workbuddy_cli_config() {
-  local out json
+  local out json allow
   out="$(workbuddy_cli config list 2>&1)"
   json="$(printf '%s\n' "$out" | sed -n '/^{/,$p')"
   [ -n "$json" ] || {
@@ -492,11 +492,9 @@ check_workbuddy_cli_config() {
     echo "FAIL: CLI config sandbox.enabled is not false"
     return 1
   }
-  printf '%s\n' "$json" | jq -e '.allowUnsandboxedCommands == true' >/dev/null || {
-    echo "FAIL: CLI config allowUnsandboxedCommands is not true"
-    return 1
-  }
-  echo "OK: CLI config has sandbox disabled and unsandboxed commands allowed"
+  allow="$(printf '%s\n' "$json" | jq -r '.allowUnsandboxedCommands // "<absent>"' 2>/dev/null || true)"
+  echo "INFO: CLI config allowUnsandboxedCommands=$allow"
+  echo "OK: CLI config has sandbox disabled"
 }
 
 check_no_sandbox_processes() {

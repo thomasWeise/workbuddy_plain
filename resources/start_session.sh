@@ -27,10 +27,6 @@ rm -f /run/dbus/pid
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching dbus-daemon."
 dbus-daemon --system --fork
 
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Ensuring that unsandboxed CLI commands remain enabled."
-setpriv --reuid=user --regid=user --init-groups \
-  env HOME=/home/user node /usr/local/bin/ensure_allow_unsandboxed.mjs
-
 for crashpad in "/home/user/.workbuddy/app/Crashpad" "/home/user/.workbuddy/app/Crashpad/attachments"; do
   echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Making sure that '$crashpad' exists and is writable."
   mkdir -p "$crashpad"
