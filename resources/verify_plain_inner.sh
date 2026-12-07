@@ -9,7 +9,6 @@ set -o errtrace
 set -o nounset
 set -o errexit
 
-LOG_FILE="/tmp/workbuddy_plain_inner_verification.log"
 WB="/opt/WorkBuddy/workbuddy"
 WB_CLI="/opt/WorkBuddy/resources/app.asar.unpacked/cli/bin/codebuddy"
 CURRENT_STEP="startup"
@@ -26,14 +25,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-: > "$LOG_FILE"
-
 ts() {
   date +'%0Y-%0m-%0d %0R:%0S'
 }
 
 log() {
-  printf '%s %s\n' "$(ts)" "$*" | tee -a "$LOG_FILE"
+  printf '%s %s\n' "$(ts)" "$*"
 }
 
 print_summary() {
@@ -56,7 +53,7 @@ run_step() {
   CURRENT_STEP="$name"
   log "STEP START: $name"
   local rc=0
-  if "$@" 2>&1 | tee -a "$LOG_FILE"; then
+  if "$@" 2>&1; then
     rc=0
   else
     rc=$?
@@ -407,9 +404,19 @@ check_workbuddy_paths() {
   [ -x /opt/WorkBuddy/workbuddy ] || { echo "FAIL: /opt/WorkBuddy/workbuddy not executable"; return 1; }
   [ -x /opt/firefox/firefox ] || { echo "FAIL: /opt/firefox/firefox not executable"; return 1; }
   sandbox_mode="$(stat -c '%a' /opt/WorkBuddy/chrome-sandbox 2>/dev/null || true)"
-  [ "$sandbox_mode" = "4755" ] || { echo "FAIL: /opt/WorkBuddy/chrome-sandbox mode is '$sandbox_mode', expected 4755"; return 1; }
-  echo "OK: Chromium SUID sandbox helper mode 4755"
+  [ "$sandbox_mode" = "755" ] || { echo "FAIL: /opt/WorkBuddy/chrome-sandbox mode is '$sandbox_mode', expected 755"; return 1; }
+  echo "OK: Chromium sandbox helper is not setuid (mode 755)"
   echo "OK: WorkBuddy and Firefox executables"
+}
+
+check_workbuddy_launch_flags() {
+  local launcher="/usr/local/bin/start_workbuddy.sh"
+  [ -r "$launcher" ] || { echo "FAIL: launcher not readable: $launcher"; return 1; }
+  grep -q -- '--no-sandbox' "$launcher" || {
+    echo "FAIL: $launcher does not pass --no-sandbox to WorkBuddy"
+    return 1
+  }
+  echo "OK: WorkBuddy launcher disables Chromium sandbox"
 }
 
 check_firefox_version() {
@@ -634,7 +641,7 @@ probe_workbuddy_background_exec() {
 }
 
 log "===== Inner user-space verification ====="
-dump_environment | tee -a "$LOG_FILE"
+dump_environment
 
 run_step "inner_environment" check_identity
 run_step "sandbox_environment" check_sandbox_environment
@@ -660,6 +667,7 @@ run_step "rsvg_functional" test_rsvg
 run_step "ssh_functional" test_ssh
 run_step "desktop_commands" check_desktop_commands
 run_step "workbuddy_paths" check_workbuddy_paths
+run_step "workbuddy_launch_flags" check_workbuddy_launch_flags
 run_step "workbuddy_cli_offline" check_workbuddy_cli_offline
 run_step "workbuddy_cli_config" check_workbuddy_cli_config
 run_step "sandbox_process_observation" observe_sandbox_processes

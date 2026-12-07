@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Host-side helper for the GitHub Actions post-build verification.
-# It runs the real start_session.sh path with named volumes, exports logs,
+# It runs the real start_session.sh path with named volumes
 # and cleans up all temporary Docker resources.
 set -o pipefail
 set -o nounset
@@ -25,9 +25,8 @@ container="workbuddy_plain_verify_${run_id}_${attempt}"
 configVol="workbuddy_plain_verify_config_${run_id}_${attempt}"
 workspaceVol="workbuddy_plain_verify_workspace_${run_id}_${attempt}"
 sharedDir="$PWD/.workbuddy_verify_shared"
-outdir="$PWD/verification"
 
-mkdir -p "$sharedDir" "$outdir"
+mkdir -p "$sharedDir"
 chmod 777 "$sharedDir"
 
 docker volume create "$configVol" >/dev/null
@@ -55,12 +54,5 @@ docker run --name "$container" \
   /bin/bash -c 'install -m 0755 /tmp/verify_plain_inner.src /tmp/verify_plain_inner.sh && exec /usr/local/bin/start_session.sh /tmp/verify_plain_inner.sh'
 status=$?
 set -e
-
-docker cp "$container:/home/user/workbuddy_plain_verification.log" \
-  "$outdir/workbuddy_plain_verification.log" >/dev/null 2>&1 || true
-docker cp "$container:/tmp/workbuddy_plain_inner_verification.log" \
-  "$outdir/workbuddy_plain_inner_verification.log" >/dev/null 2>&1 || true
-docker cp "$container:/home/user/workbuddy_plain_versions.md" \
-  "$outdir/workbuddy_plain_versions.md" >/dev/null 2>&1 || true
 
 exit "$status"

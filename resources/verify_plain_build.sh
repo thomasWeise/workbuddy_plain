@@ -9,36 +9,24 @@ set -o errtrace
 set -o nounset
 set -o errexit
 
-LOG_FILE="/tmp/workbuddy_plain_verification.log"
-FINAL_LOG="/home/user/workbuddy_plain_verification.log"
 INNER="/tmp/verify_plain_inner.sh"
 VERSION_REPORT="/home/user/workbuddy_plain_versions.md"
 CURRENT_STEP="startup"
 PASSED_STEPS=()
 SKIPPED_STEPS=()
 
-: > "$LOG_FILE"
-
 ts() {
   date +'%0Y-%0m-%0d %0R:%0S'
 }
 
 log() {
-  printf '%s %s\n' "$(ts)" "$*" | tee -a "$LOG_FILE"
+  printf '%s %s\n' "$(ts)" "$*"
 }
 
 print_summary() {
   log "SUMMARY: passed steps: ${PASSED_STEPS[*]:-<none>}"
   log "SUMMARY: skipped steps: ${SKIPPED_STEPS[*]:-<none>}"
   log "SUMMARY: current step: $CURRENT_STEP"
-}
-
-finalize_log() {
-  local rc=$?
-  cp "$LOG_FILE" "$FINAL_LOG" >/dev/null 2>&1 || true
-  chown user:user "$FINAL_LOG" >/dev/null 2>&1 || true
-  chmod 0644 "$FINAL_LOG" >/dev/null 2>&1 || true
-  return "$rc"
 }
 
 on_err() {
@@ -49,7 +37,6 @@ on_err() {
 }
 
 trap on_err ERR
-trap finalize_log EXIT
 
 run_step() {
   local name="$1"
@@ -57,7 +44,7 @@ run_step() {
   CURRENT_STEP="$name"
   log "STEP START: $name"
   local rc=0
-  if "$@" 2>&1 | tee -a "$LOG_FILE"; then
+  if "$@" 2>&1; then
     rc=0
   else
     rc=$?
@@ -129,7 +116,7 @@ dump_file() {
   local path="$2"
   log "FILE DUMP START: $label ($path)"
   if [ -r "$path" ]; then
-    sed -n '1,400p' "$path" | tee -a "$LOG_FILE"
+    sed -n '1,400p' "$path"
     log "FILE DUMP END: $label"
   else
     log "FILE DUMP FAIL: $label is not readable"
@@ -143,8 +130,6 @@ dump_file() {
 log "===== Build-time verification of workbuddy_plain ====="
 log "User: $(id)"
 log "Inner script: $INNER"
-log "Log file: $LOG_FILE"
-log "Final log: $FINAL_LOG"
 log "Version report: $VERSION_REPORT"
 
 run_step "static_commands" check_commands \
@@ -167,7 +152,7 @@ run_step "required_paths" check_paths \
   "$VERSION_REPORT"
 
 run_step "privilege_modes" check_modes \
-  /opt/WorkBuddy/chrome-sandbox 4755
+  /opt/WorkBuddy/chrome-sandbox 755
 
 run_step "bubblewrap_unprivileged_backend" bash -c '
   if [ ! -e /usr/bin/bwrap ]; then
@@ -187,18 +172,16 @@ run_step "bubblewrap_unprivileged_backend" bash -c '
   echo "OK: /usr/bin/bwrap is unprivileged and selectable as sandbox backend"
 '
 
-run_step "version_report" bash -c '
-  report="/home/user/workbuddy_plain_versions.txt"
-  if [ ! -s "$report" ]; then
-    report="/home/user/workbuddy_plain_versions.md"
-  fi
-  if [ ! -s "$report" ]; then
-    echo "FAIL: version report missing or empty"
-    exit 1
-  fi
-  echo "OK: version report has $(wc -l < "$report") lines"
-'
+check_version_report() {
+  local path="$1"
+  [ -s "$path" ] || {
+    log "  VERSION REPORT FAIL: $path is missing or empty"
+    return 1
+  }
+  log "  VERSION REPORT OK: $path has $(wc -l < "$path") lines"
+}
 
+run_step "version_report" check_version_report "$VERSION_REPORT"
 run_step "version_report_dump" dump_file "plain version report" "$VERSION_REPORT"
 
 CURRENT_STEP="user_runtime_preparation"
@@ -219,7 +202,7 @@ PASSED_STEPS+=("$CURRENT_STEP")
 
 CURRENT_STEP="capability_diagnostic"
 log "STEP START: $CURRENT_STEP"
-capsh --print 2>&1 | tee -a "$LOG_FILE" || true
+capsh --print 2>&1 || true
 log "OK: capability diagnostic recorded"
 log "STEP PASS: $CURRENT_STEP"
 PASSED_STEPS+=("$CURRENT_STEP")

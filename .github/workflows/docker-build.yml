@@ -65,11 +65,3 @@ jobs:
 
       - name: Verify full session without CLI sandbox
         run: bash "$PWD/resources/run_post_build_verification.sh" workbuddy_plain:test
-
-      - name: Upload verification logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: workbuddy-plain-build-verification-${{ github.run_id }}-${{ github.run_attempt }}
-          path: verification/
-          if-no-files-found: warn
