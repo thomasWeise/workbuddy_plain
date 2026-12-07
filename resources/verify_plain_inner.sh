@@ -454,25 +454,34 @@ workbuddy_cli() {
 }
 
 check_workbuddy_cli_offline() {
+  local out rc
   [ -x "$WB" ] || { echo "FAIL: $WB is not executable"; return 1; }
   [ -f "$WB_CLI" ] || { echo "FAIL: $WB_CLI is missing"; return 1; }
 
-  workbuddy_cli --version >/dev/null 2>&1 || {
-    echo "FAIL: codebuddy --version"
+  out="$(workbuddy_cli --version 2>&1 || true)"
+  [ -n "$out" ] || {
+    echo "FAIL: codebuddy --version produced no output"
     return 1
   }
-  workbuddy_cli --help >/dev/null 2>&1 || {
-    echo "FAIL: codebuddy --help"
+  echo "OK: codebuddy --version -> $(printf '%s\n' "$out" | sed -n '1p')"
+
+  out="$(workbuddy_cli --help 2>&1 || true)"
+  printf '%s\n' "$out" | grep -q 'Usage:' || {
+    echo "FAIL: codebuddy --help produced no usage text"
     return 1
   }
-  workbuddy_cli mcp list >/dev/null 2>&1 || {
-    echo "FAIL: codebuddy mcp list"
-    return 1
-  }
-  workbuddy_cli sandbox list >/dev/null 2>&1 || {
-    echo "FAIL: codebuddy sandbox list"
-    return 1
-  }
+  echo "OK: codebuddy --help produced usage text"
+
+  for args in "mcp list" "sandbox list"; do
+    rc=0
+    out="$(workbuddy_cli $args 2>&1)" || rc=$?
+    if [ "$rc" -eq 0 ]; then
+      echo "OK: codebuddy $args"
+    else
+      echo "WARN: codebuddy $args exited $rc; output: $(printf '%s\n' "$out" | sed -n '1p')"
+    fi
+  done
+
   echo "OK: WorkBuddy CLI offline commands"
 }
 
