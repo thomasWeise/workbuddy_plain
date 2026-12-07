@@ -46,19 +46,15 @@ jobs:
             GITHUB_PROXY=
 
       - name: Verify full session without CLI sandbox
-        run: |
-          inner="$PWD/resources/verify_plain_inner.sh"
-          if [ ! -f "$inner" ]; then
-            echo "::error::inner verification script not found at $inner"
-            exit 1
-          fi
+        run: bash "$PWD/resources/run_post_build_verification.sh" "${{ fromJSON(steps.meta.outputs.json).tags[0] }}"
 
-          image="${{ fromJSON(steps.meta.outputs.json).tags[0] }}"
-
-          docker run --rm \
-            -v "$inner:/tmp/verify_plain_inner.src:ro" \
-            "$image" \
-            /bin/bash -c 'install -m 0755 /tmp/verify_plain_inner.src /tmp/verify_plain_inner.sh && exec /usr/local/bin/start_session.sh /tmp/verify_plain_inner.sh'
+      - name: Upload verification logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workbuddy-plain-publish-verification-${{ github.run_id }}-${{ github.run_attempt }}
+          path: verification/
+          if-no-files-found: warn
 
       - name: Push image
         run: |

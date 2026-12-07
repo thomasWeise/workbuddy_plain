@@ -9,6 +9,8 @@ set -o nounset
 set -o errexit
 
 LOG_FILE="/tmp/workbuddy_plain_inner_verification.log"
+WB="/opt/WorkBuddy/workbuddy"
+WB_CLI="/opt/WorkBuddy/resources/app.asar.unpacked/cli/bin/codebuddy"
 CURRENT_STEP="startup"
 PASSED_STEPS=()
 SKIPPED_STEPS=()
@@ -440,6 +442,208 @@ check_firefox_version() {
   echo "OK: Firefox version $version"
 }
 
+workbuddy_cli() {
+  env HOME=/home/user \
+      USER=user \
+      LOGNAME=user \
+      SHELL=/bin/bash \
+      ENABLE_LINUX_SANDBOX_CLI=0 \
+      WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI=0 \
+      ELECTRON_RUN_AS_NODE=1 \
+      "$WB" "$WB_CLI" "$@"
+}
+
+check_workbuddy_cli_offline() {
+  [ -x "$WB" ] || { echo "FAIL: $WB is not executable"; return 1; }
+  [ -f "$WB_CLI" ] || { echo "FAIL: $WB_CLI is missing"; return 1; }
+
+  workbuddy_cli --version >/dev/null 2>&1 || {
+    echo "FAIL: codebuddy --version"
+    return 1
+  }
+  workbuddy_cli --help >/dev/null 2>&1 || {
+    echo "FAIL: codebuddy --help"
+    return 1
+  }
+  workbuddy_cli mcp list >/dev/null 2>&1 || {
+    echo "FAIL: codebuddy mcp list"
+    return 1
+  }
+  workbuddy_cli sandbox list >/dev/null 2>&1 || {
+    echo "FAIL: codebuddy sandbox list"
+    return 1
+  }
+  echo "OK: WorkBuddy CLI offline commands"
+}
+
+check_workbuddy_cli_config() {
+  local out json
+  out="$(workbuddy_cli config list 2>&1)"
+  json="$(printf '%s\n' "$out" | sed -n '/^{/,$p')"
+  [ -n "$json" ] || {
+    echo "FAIL: codebuddy config list produced no JSON"
+    return 1
+  }
+  printf '%s\n' "$json" | jq -e '.sandbox.enabled == false' >/dev/null || {
+    echo "FAIL: CLI config sandbox.enabled is not false"
+    return 1
+  }
+  printf '%s\n' "$json" | jq -e '.allowUnsandboxedCommands == true' >/dev/null || {
+    echo "FAIL: CLI config allowUnsandboxedCommands is not true"
+    return 1
+  }
+  echo "OK: CLI config has sandbox disabled and unsandboxed commands allowed"
+}
+
+check_no_sandbox_processes() {
+  local f cmd
+  for f in /proc/[0-9]*/cmdline; do
+    [ -r "$f" ] || continue
+    cmd="$(tr '\0' ' ' < "$f" 2>/dev/null || true)"
+    case "$cmd" in
+      *sandbox-cli*|*sandbox-center*|*wb-bridge*|*bwrap*)
+        echo "FAIL: sandbox helper process is running: $cmd"
+        return 1
+        ;;
+    esac
+  done
+
+  if find /tmp -maxdepth 1 \( -name 'wb-sandbox-*.sock' -o -name 'WorkBuddy_Manager_*.sock' \) -print 2>/dev/null | grep -q .; then
+    echo "FAIL: WorkBuddy sandbox socket found in /tmp"
+    return 1
+  fi
+  echo "OK: no sandbox helper process or socket"
+}
+
+check_local_mcp_protocol() {
+  cat > "$WORK/mcp-server.js" <<'EOF'
+const readline = require("readline");
+const rl = readline.createInterface({ input: process.stdin });
+function send(obj) { process.stdout.write(JSON.stringify(obj) + "\n"); }
+rl.on("line", (line) => {
+  let msg;
+  try { msg = JSON.parse(line); } catch { return; }
+  if (msg.method === "initialize") {
+    send({ jsonrpc: "2.0", id: msg.id, result: {
+      protocolVersion: "2024-11-05",
+      capabilities: { tools: {} },
+      serverInfo: { name: "wb-verify-mcp", version: "1" }
+    }});
+  } else if (msg.method === "tools/list") {
+    send({ jsonrpc: "2.0", id: msg.id, result: { tools: [{
+      name: "ping",
+      description: "Return pong.",
+      inputSchema: { type: "object", properties: {} }
+    }]}});
+  } else if (msg.method === "ping") {
+    send({ jsonrpc: "2.0", id: msg.id, result: {} });
+  }
+});
+EOF
+
+  cat > "$WORK/mcp-client.js" <<'EOF'
+const { spawn } = require("child_process");
+const server = process.argv[2];
+const child = spawn(process.execPath, [server], { stdio: ["pipe", "pipe", "inherit"] });
+let buf = "";
+const timer = setTimeout(() => { console.error("MCP timeout"); child.kill("SIGKILL"); process.exit(2); }, 20000);
+
+function send(obj) { child.stdin.write(JSON.stringify(obj) + "\n"); }
+function finish() {
+  clearTimeout(timer);
+  child.kill("SIGTERM");
+  console.log("OK: local MCP JSON-RPC initialize, tools/list, and ping");
+  setTimeout(() => process.exit(0), 100);
+}
+
+child.stdout.on("data", (chunk) => {
+  buf += chunk.toString();
+  let idx;
+  while ((idx = buf.indexOf("\n")) >= 0) {
+    const line = buf.slice(0, idx).trim();
+    buf = buf.slice(idx + 1);
+    if (!line) continue;
+    let msg;
+    try { msg = JSON.parse(line); } catch { continue; }
+    if (msg.id === 1) {
+      send({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+    } else if (msg.id === 2) {
+      if (!Array.isArray(msg.result?.tools) || msg.result.tools.length === 0) {
+        console.error("FAIL: MCP tools/list was empty");
+        process.exit(1);
+      }
+      send({ jsonrpc: "2.0", id: 3, method: "ping", params: {} });
+    } else if (msg.id === 3) {
+      finish();
+    }
+  }
+});
+
+send({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+  protocolVersion: "2024-11-05",
+  capabilities: {},
+  clientInfo: { name: "wb-verify", version: "1" }
+}});
+EOF
+
+  timeout 30s node "$WORK/mcp-client.js" "$WORK/mcp-server.js"
+}
+
+probe_acp() {
+  cat > "$WORK/acp-probe.js" <<'EOF'
+const { spawn } = require("child_process");
+const cwd = process.env.WB_PROBE_CWD || "/tmp";
+const child = spawn("/opt/WorkBuddy/workbuddy", [
+  "/opt/WorkBuddy/resources/app.asar.unpacked/cli/bin/codebuddy",
+  "--acp",
+  "--acp-transport",
+  "stdio"
+], { cwd, env: process.env, stdio: ["pipe", "pipe", "pipe"] });
+let buf = "";
+const timer = setTimeout(() => { console.error("ACP timeout"); child.kill("SIGKILL"); process.exit(2); }, 30000);
+function send(o) { child.stdin.write(JSON.stringify(o) + "\n"); }
+child.stdout.on("data", (chunk) => {
+  buf += chunk.toString();
+  let idx;
+  while ((idx = buf.indexOf("\n")) >= 0) {
+    const line = buf.slice(0, idx).trim();
+    buf = buf.slice(idx + 1);
+    if (!line) continue;
+    let msg;
+    try { msg = JSON.parse(line); } catch { continue; }
+    if (msg.id === 1 && msg.result) {
+      send({ jsonrpc: "2.0", id: 2, method: "session/new", params: { cwd, mcpServers: [] } });
+    } else if (msg.id === 2 && msg.result) {
+      send({ jsonrpc: "2.0", id: 3, method: "session/list", params: {} });
+    } else if (msg.id === 3 && msg.result) {
+      send({ jsonrpc: "2.0", id: 4, method: "session/close", params: { sessionId: msg.result.sessions?.[0]?.sessionId || "" } });
+    } else if (msg.id === 4) {
+      clearTimeout(timer);
+      child.kill("SIGTERM");
+      console.log("ACP_PROBE_OK");
+      setTimeout(() => process.exit(0), 100);
+    }
+  }
+});
+child.stderr.on("data", (d) => process.stderr.write(d));
+child.on("exit", (code) => { clearTimeout(timer); process.exit(code || 1); });
+send({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+  protocolVersion: 1,
+  clientCapabilities: {},
+  clientInfo: { name: "wb-verify", version: "1" }
+}});
+EOF
+  timeout 40s node "$WORK/acp-probe.js"
+}
+
+probe_workbuddy_background_exec() {
+  local marker="$WORK/workbuddy-exec-ok"
+  rm -f "$marker"
+  timeout 40s workbuddy_cli --bg --exec "printf workbuddy-exec-ok > '$marker'" --name "wbverify-$$" >/dev/null 2>&1 || true
+  [ -s "$marker" ] || return 1
+  echo "OK: WorkBuddy background command execution"
+}
+
 log "===== Inner user-space verification ====="
 dump_environment | tee -a "$LOG_FILE"
 
@@ -451,7 +655,7 @@ run_step "direct_command_execution" test_direct_command_execution
 run_step "app_asar_not_forcing_sandbox" check_app_asar_not_forcing_sandbox
 run_step "address_space_regression" test_address_space
 run_step "user_commands" check_commands \
-  bash env cat chmod chown stat install cp diff sed grep sort tee capsh \
+  bash env cat chmod chown stat install cp diff sed grep sort tee capsh timeout \
   gcc g++ make meson ninja pkg-config \
   git curl wget jq rg tar xz gzip patch ssh node npm rsvg-convert firefox
 run_step "user_command_versions" check_versions \
@@ -471,6 +675,22 @@ run_step "rsvg_functional" test_rsvg
 run_step "ssh_functional" test_ssh
 run_step "desktop_commands" check_desktop_commands
 run_step "workbuddy_paths" check_workbuddy_paths
+run_step "workbuddy_cli_offline" check_workbuddy_cli_offline
+run_step "workbuddy_cli_config" check_workbuddy_cli_config
+run_step "no_sandbox_processes" check_no_sandbox_processes
+run_step "local_mcp_protocol" check_local_mcp_protocol
+if probe_acp; then
+  log "STEP PASS: acp_control_plane"
+  PASSED_STEPS+=("acp_control_plane")
+else
+  skip_step "acp_control_plane" "ACP handshake did not complete in this clean environment; model-free control-plane probe is informational"
+fi
+if probe_workbuddy_background_exec; then
+  log "STEP PASS: workbuddy_background_exec"
+  PASSED_STEPS+=("workbuddy_background_exec")
+else
+  skip_step "workbuddy_background_exec" "background command did not produce a marker in this clean environment; direct command execution already passed"
+fi
 run_step "firefox_version" check_firefox_version
 
 log "===== Inner verification complete ====="

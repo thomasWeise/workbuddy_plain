@@ -153,6 +153,7 @@ record_dpkg "diffutils" "diffutils"
 record_dpkg "xz-utils" "xz-utils"
 record_dpkg "gzip" "gzip"
 record_dpkg "tar" "tar"
+record_cmd "Python 3" no python3 --version
 
 # ---------------------------------------------------------------------------
 # Build toolchain
@@ -218,6 +219,7 @@ section "WorkBuddy CLI Sandbox"
 printf -- '- CLI sandbox backend, none\n' >> "$TMP"
 printf -- '- ENABLE_LINUX_SANDBOX_CLI, %s\n' "${ENABLE_LINUX_SANDBOX_CLI:-<unset>}" >> "$TMP"
 printf -- '- WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI, %s\n' "${WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI:-<unset>}" >> "$TMP"
+printf -- '- app.asar SHA256, %s\n' "$(sha256sum /opt/WorkBuddy/resources/app.asar 2>/dev/null | awk '{print $1}' || true)" >> "$TMP"
 record_mode "Chromium sandbox helper mode" /opt/WorkBuddy/chrome-sandbox
 
 # ---------------------------------------------------------------------------
