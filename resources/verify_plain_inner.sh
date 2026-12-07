@@ -87,6 +87,14 @@ dump_environment() {
   echo "XAUTHORITY: ${XAUTHORITY:-<unset>}"
   echo "DBUS_SESSION_BUS_ADDRESS: ${DBUS_SESSION_BUS_ADDRESS:-<unset>}"
   echo "WB_SANDBOX_BACKEND: ${WB_SANDBOX_BACKEND:-<unset>}"
+  if command -v capsh >/dev/null 2>&1 && capsh --has-b=cap_sys_admin >/dev/null 2>&1; then
+    echo "CAP_SYS_ADMIN in bounding set: yes"
+  else
+    echo "CAP_SYS_ADMIN in bounding set: no"
+  fi
+  if command -v capsh >/dev/null 2>&1; then
+    capsh --print 2>&1 | sed -n '1,12p'
+  fi
   echo "WORK directory: $WORK"
 }
 
@@ -344,6 +352,10 @@ run_bwrap_attempt() {
     echo "OK: inner bubblewrap sandbox launched"
     return 0
   fi
+  if command -v capsh >/dev/null 2>&1 && capsh --has-b=cap_sys_admin >/dev/null 2>&1; then
+    echo "FAIL: inner bubblewrap launch failed although CAP_SYS_ADMIN is available"
+    return 1
+  fi
   echo "WARN: inner bubblewrap launch failed; capability context is classified by the root verifier"
   return 2
 }
@@ -354,7 +366,7 @@ dump_environment | tee -a "$LOG_FILE"
 run_step "inner_environment" check_identity
 run_step "writable_user_paths" check_writable_dirs
 run_step "user_commands" check_commands \
-  bash env cat chmod chown stat install cp diff sed grep sort tee \
+  bash env cat chmod chown stat install cp diff sed grep sort tee capsh \
   gcc g++ make meson ninja pkg-config \
   git curl wget jq rg tar xz gzip patch ssh node npm rsvg-convert bwrap firefox
 run_step "user_command_versions" check_versions \
