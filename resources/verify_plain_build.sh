@@ -2,7 +2,7 @@
 
 # Build-time verification orchestrator for workbuddy_plain.
 # Runs as root at the very end of the plain Dockerfile, after version dumps.
-# No build arguments are required; the script auto-detects its environment.
+# The WorkBuddy Linux CLI sandbox is disabled; Docker is the only sandbox.
 set -o pipefail
 set -o errtrace
 set -o nounset
@@ -68,13 +68,6 @@ run_step() {
   fi
   log "STEP PASS: $name"
   PASSED_STEPS+=("$name")
-}
-
-skip_step() {
-  local name="$1"
-  shift
-  log "STEP SKIP: $name -- $*"
-  SKIPPED_STEPS+=("$name")
 }
 
 check_commands() {
@@ -158,7 +151,7 @@ run_step "static_commands" check_commands \
   setpriv su dbus-daemon dbus-run-session capsh \
   gcc g++ make meson ninja pkg-config \
   git curl wget jq rg tar xz gzip patch ssh node npm \
-  rsvg-convert firefox bwrap
+  rsvg-convert firefox
 
 run_step "required_packages" check_packages \
   build-essential gcc g++ make libc6-dev meson ninja-build pkg-config libcap-dev \
@@ -174,14 +167,24 @@ run_step "required_paths" check_paths \
   /usr/local/bin/start_workbuddy.sh \
   "$VERSION_REPORT"
 
-run_step "setuid_modes" check_modes \
-  /usr/bin/bwrap 4755 \
-  /opt/WorkBuddy/chrome-sandbox 4755
+run_step "privilege_modes" check_modes \
+  /opt/WorkBuddy/chrome-sandbox 755
+
+run_step "no_bubblewrap_binary" bash -c '
+  if [ -e /usr/bin/bwrap ] || command -v bwrap >/dev/null 2>&1; then
+    echo "FAIL: bubblewrap is still installed"
+    exit 1
+  fi
+  echo "OK: bubblewrap is not installed"
+'
 
 run_step "version_report" bash -c '
-  report="/home/user/workbuddy_plain_versions.md"
+  report="/home/user/workbuddy_plain_versions.txt"
   if [ ! -s "$report" ]; then
-    echo "FAIL: version report missing or empty: $report"
+    report="/home/user/workbuddy_plain_versions.md"
+  fi
+  if [ ! -s "$report" ]; then
+    echo "FAIL: version report missing or empty"
     exit 1
   fi
   echo "OK: version report has $(wc -l < "$report") lines"
@@ -205,68 +208,14 @@ fi
 log "STEP PASS: $CURRENT_STEP"
 PASSED_STEPS+=("$CURRENT_STEP")
 
-CURRENT_STEP="capability_detection"
+CURRENT_STEP="capability_diagnostic"
 log "STEP START: $CURRENT_STEP"
 capsh --print 2>&1 | tee -a "$LOG_FILE" || true
-REQUIRED_CAPS=(cap_sys_admin cap_sys_chroot cap_setuid cap_setgid cap_net_admin cap_sys_ptrace)
-BWRAP_CAPS_AVAILABLE=1
-for cap in "${REQUIRED_CAPS[@]}"; do
-  if capsh --has-b="$cap" >/dev/null 2>&1; then
-    log "OK: $cap in bounding set"
-  else
-    log "WARN: $cap missing from bounding set"
-    BWRAP_CAPS_AVAILABLE=0
-  fi
-done
-log "OK: Bubblewrap-required capabilities available = $BWRAP_CAPS_AVAILABLE"
+log "OK: capability diagnostic recorded"
 log "STEP PASS: $CURRENT_STEP"
 PASSED_STEPS+=("$CURRENT_STEP")
 
-CURRENT_STEP="direct_bubblewrap_attempt"
-log "STEP START: $CURRENT_STEP"
-BWRAP_RC=0
-if setpriv --reuid=user --regid=user --init-groups \
-  env HOME=/home/user USER=user LOGNAME=user SHELL=/bin/bash \
-      WB_SANDBOX_BACKEND=bwrap \
-  bwrap --ro-bind / / -- /bin/echo BUBBLEWRAP_BUILD_SMOKE_OK 2>&1 | tee -a "$LOG_FILE"; then
-  BWRAP_RC=0
-else
-  BWRAP_RC=$?
-fi
-log "RESULT: direct bubblewrap exit code = $BWRAP_RC"
-if [ "$BWRAP_RC" -eq 0 ]; then
-  log "STEP PASS: $CURRENT_STEP"
-  PASSED_STEPS+=("$CURRENT_STEP")
-elif [ "$BWRAP_CAPS_AVAILABLE" -eq 0 ]; then
-  skip_step "$CURRENT_STEP" "Bubblewrap-required capabilities are absent in this build environment; full runtime sandbox verification requires docker run --cap-add SYS_ADMIN --cap-add NET_ADMIN --cap-add SYS_PTRACE"
-else
-  log "STEP FAIL: $CURRENT_STEP (bubblewrap failed although all required capabilities are available)"
-  print_summary
-  exit "$BWRAP_RC"
-fi
-
-if [ "$BWRAP_CAPS_AVAILABLE" -eq 1 ]; then
-  run_step "full_start_session" /usr/local/bin/start_session.sh "$INNER"
-else
-  skip_step "full_start_session" "Bubblewrap-required capabilities are absent; start_session.sh requires the runtime capability handoff"
-fi
-
-run_step "build_safe_session" \
-  setpriv --reuid=user --regid=user --init-groups \
-  env HOME=/home/user \
-      USER=user \
-      LOGNAME=user \
-      SHELL=/bin/bash \
-      PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-      XDG_RUNTIME_DIR="/run/user/$USER_ID" \
-      DISPLAY=:99 \
-      XAUTHORITY=/dev/null \
-      GLYCIN_DISABLE_SANDBOX=i-know-the-risks \
-      LIBGL_ALWAYS_SOFTWARE=1 \
-      GALLIUM_DRIVER=llvmpipe \
-      MESA_LOADER_DRIVER_OVERRIDE=swrast \
-      WB_SANDBOX_BACKEND=bwrap \
-      dbus-run-session -- /bin/bash "$INNER"
+run_step "full_start_session" /usr/local/bin/start_session.sh "$INNER"
 
 log "===== Verification complete ====="
 print_summary

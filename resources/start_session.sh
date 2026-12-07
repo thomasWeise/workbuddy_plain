@@ -34,14 +34,12 @@ for crashpad in "/home/user/.workbuddy/app/Crashpad" "/home/user/.workbuddy/app/
   chown -R user:user "$crashpad"
 done
 
-CAPS="+sys_admin,+sys_chroot,+setuid,+setgid,+chown,+dac_override,+fowner,+fsetid,+kill,+setpcap,+net_bind_service,+net_admin,+net_raw,+mknod,+audit_write,+setfcap,+sys_ptrace"
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): We need to pass "$CAPS" to the session."
-
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching session and executing '$inner'."
+echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching session without capabilities and executing '$inner'."
 exec setpriv \
   --reuid=user --regid=user --init-groups \
-  --inh-caps="$CAPS" --ambient-caps="$CAPS" \
-  env WB_SANDBOX_BACKEND="${WB_SANDBOX_BACKEND:-bwrap}" \
+  --inh-caps=-all --ambient-caps=-all \
+  env ENABLE_LINUX_SANDBOX_CLI=0 \
+      WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI=0 \
       HOME=/home/user \
       USER=user \
       LOGNAME=user \

@@ -8,15 +8,16 @@ ARG GITHUB_PROXY="https://ghproxy.net/"
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
 
-# Tell workbuddy which sandbox backend to use.
-ENV WB_SANDBOX_BACKEND=bwrap
+# Disable the WorkBuddy Linux CLI sandbox.
+# The Docker container is the only sandbox used by this image.
+ENV ENABLE_LINUX_SANDBOX_CLI=0
+ENV WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI=0
 
 COPY resources/start_workbuddy.sh /usr/local/bin/start_workbuddy.sh
 COPY resources/start_session.sh /usr/local/bin/start_session.sh
 
 RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     --mount=type=bind,source=firefox.tar.xz,target=/tmp/firefox.tar.xz \
-    --mount=type=bind,source=resources/install_bwrap_setuid.sh,target=/tmp/install_bwrap_setuid.sh \
     --mount=type=bind,source=resources/install_dbus.sh,target=/tmp/install_dbus.sh \
     --mount=type=bind,source=resources/install_firefox_root.sh,target=/tmp/install_firefox_root.sh \
     --mount=type=bind,source=resources/install_firefox_user.sh,target=/tmp/install_firefox_user.sh \
@@ -106,8 +107,6 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
 	rm -rf /var/cache/apt/archives/ &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now updating fonts cache, so that WorkBuddy finds the Chinese fonts." &&\
     fc-cache -fv &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Installing setuid-capable Bubblewrap." &&\
-    /bin/bash /tmp/install_bwrap_setuid.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Invoking Firefox installer." &&\
     /bin/bash /tmp/install_firefox_root.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Invoking WorkBuddy installing." &&\

@@ -45,7 +45,7 @@ jobs:
           build-args: |
             GITHUB_PROXY=
 
-      - name: Verify full session with runtime capabilities
+      - name: Verify full session without CLI sandbox
         run: |
           inner="$PWD/resources/verify_plain_inner.sh"
           if [ ! -f "$inner" ]; then
@@ -56,9 +56,6 @@ jobs:
           image="${{ fromJSON(steps.meta.outputs.json).tags[0] }}"
 
           docker run --rm \
-            --cap-add SYS_ADMIN \
-            --cap-add NET_ADMIN \
-            --cap-add SYS_PTRACE \
             -v "$inner:/tmp/verify_plain_inner.src:ro" \
             "$image" \
             /bin/bash -c 'install -m 0755 /tmp/verify_plain_inner.src /tmp/verify_plain_inner.sh && exec /usr/local/bin/start_session.sh /tmp/verify_plain_inner.sh'

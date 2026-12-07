@@ -12,22 +12,16 @@ WorkBuddy normally runs in a Chrome Sandbox.
 However, here we put it *additionally* into a Docker container.
 So it runs in a sandbox inside a container.
 
-This has two advantages:
+By putting WorkBuddy into a container, we can develop images where all the software and tools that WorkBuddy needs are installed together in a consistent image.
+For example, in [`workbuddy_cs`](https://thomasweise.github.io/workbuddy_cs), we put a computer science pipeline on top of this plain installation.
+Without the container, we would need to install many additional tools into our productive system.
+With the container, the setup and maintenance should become easier.
 
-1. We can mount a directory into the container to share data.
-   We also need to allow WorkBuddy to access the screen.
-   Apart from that, we can more or less keep the system isolated from it.
-   This should at least keep your data isolated from the agent unless you want to explicitly share it.
-   Then again, sadly, we had to make [many security concessions and weaken WorkBuddy's inner sandbox](#4-security-and-capability-notes) to get it to work.
-   Therefore, this container is intended for use with [rootless Docker](https://thomasweise.github.io/posts/2026-11-17-installing-rootless-docker-on-ubuntu-in-china) installations and should **not be used in rootful Docker environments**.
-2. By putting WorkBuddy into a container, we can develop images where all the software and tools that WorkBuddy needs are installed together in a consistent image.
-   For example, in [`workbuddy_cs`](https://thomasweise.github.io/workbuddy_cs), we put a computer science pipeline on top of this plain installation.
-   Without the container, we would need to install many additional tools into our productive system.
-   With the container, the setup and maintenance should become easier.
-
-**Notice:** I am totally new to using AI tools.
-Therefore, this is really a very very experimental setup.
-I cannot guarantee that it will work.
+One might think that putting WorkBuddy into the Docker container would also improve security.
+However, this is not really the case:
+We had to make too many [concessions and modifications](#4-security-and-capability-notes) to get it to work.
+This image is **ony intended for use with [rootless Docker](https://thomasweise.github.io/posts/2026-11-17-installing-rootless-docker-on-ubuntu-in-china)** installations.
+Usage with **rootful Docker environments is unsupported and strictly discouraged.**
 
 
 ## 2. Run the Image

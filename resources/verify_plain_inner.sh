@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Inner user-space functional verification for workbuddy_plain.
-# Invoked by verify_plain_build.sh through dbus-run-session or start_session.sh.
+# The WorkBuddy CLI sandbox is disabled; Docker is the only sandbox.
 # Every test runs as user 'user'. No build arguments are required.
 set -o pipefail
 set -o errtrace
@@ -12,7 +12,6 @@ LOG_FILE="/tmp/workbuddy_plain_inner_verification.log"
 CURRENT_STEP="startup"
 PASSED_STEPS=()
 SKIPPED_STEPS=()
-REQUIRED_CAPS=(cap_sys_admin cap_sys_chroot cap_setuid cap_setgid cap_net_admin cap_sys_ptrace)
 WORK="$(mktemp -d "$HOME/.verify_plain.XXXXXX")"
 HTTP_SERVER_PID=""
 cleanup() {
@@ -46,7 +45,6 @@ on_err() {
   print_summary
   return "$rc"
 }
-
 trap on_err ERR
 
 run_step() {
@@ -87,19 +85,12 @@ dump_environment() {
   echo "DISPLAY: ${DISPLAY:-<unset>}"
   echo "XAUTHORITY: ${XAUTHORITY:-<unset>}"
   echo "DBUS_SESSION_BUS_ADDRESS: ${DBUS_SESSION_BUS_ADDRESS:-<unset>}"
-  echo "WB_SANDBOX_BACKEND: ${WB_SANDBOX_BACKEND:-<unset>}"
-  if command -v capsh >/dev/null 2>&1; then
-    for cap in "${REQUIRED_CAPS[@]}"; do
-      if capsh --has-b="$cap" >/dev/null 2>&1; then
-        echo "$cap in bounding set: yes"
-      else
-        echo "$cap in bounding set: no"
-      fi
-    done
-    capsh --print 2>&1 | sed -n '1,12p'
-  else
-    echo "capsh not available; cannot enumerate capability set"
-  fi
+  echo "ENABLE_LINUX_SANDBOX_CLI: ${ENABLE_LINUX_SANDBOX_CLI:-<unset>}"
+  echo "WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI: ${WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI:-<unset>}"
+  echo "ulimit -v: $(ulimit -v 2>&1)"
+  grep -E '^Max address space:' /proc/self/limits 2>/dev/null || true
+  grep -m1 '^Seccomp:' /proc/self/status 2>/dev/null || true
+  echo "AppArmor profile: $(cat /proc/self/attr/current 2>/dev/null || true)"
   echo "WORK directory: $WORK"
 }
 
@@ -107,8 +98,34 @@ check_identity() {
   [ "$(id -un)" = "user" ] || { echo "FAIL: inner checks must run as user 'user'"; return 1; }
   [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || { echo "FAIL: D-Bus session address is not set"; return 1; }
   [ "$HOME" = "/home/user" ] || { echo "FAIL: HOME is not /home/user"; return 1; }
-  [ "$WB_SANDBOX_BACKEND" = "bwrap" ] || { echo "FAIL: WB_SANDBOX_BACKEND is not bwrap"; return 1; }
-  echo "OK: identity and required environment variables"
+  echo "OK: identity and session environment"
+}
+
+check_no_sandbox_environment() {
+  [ "${ENABLE_LINUX_SANDBOX_CLI:-}" = "0" ] || {
+    echo "FAIL: ENABLE_LINUX_SANDBOX_CLI is not 0"
+    return 1
+  }
+  [ "${WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI:-}" = "0" ] || {
+    echo "FAIL: WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI is not 0"
+    return 1
+  }
+  echo "OK: both CLI sandbox disable variables are 0"
+}
+
+check_no_capabilities() {
+  command -v capsh >/dev/null 2>&1 || { echo "FAIL: capsh is missing"; return 1; }
+  if capsh --print 2>&1 | grep '^Current:' | grep -q 'cap_'; then
+    echo "FAIL: effective capabilities are not empty"
+    capsh --print 2>&1 | grep -E '^(Current|Ambient set):' || true
+    return 1
+  fi
+  if capsh --print 2>&1 | grep -q '^Ambient set =[^ ]'; then
+    echo "FAIL: ambient capability set is not empty"
+    capsh --print 2>&1 | grep '^Ambient set' || true
+    return 1
+  fi
+  echo "OK: effective and ambient capability sets are empty"
 }
 
 check_writable_dirs() {
@@ -141,6 +158,95 @@ check_versions() {
     [ -n "$version" ] || version="version unavailable"
     echo "OK: $cmd version: $version"
   done
+}
+
+test_direct_command_execution() {
+  local out
+  out="$(bash -c 'echo direct-command-execution-ok')"
+  [ "$out" = "direct-command-execution-ok" ] || {
+    echo "FAIL: direct bash command execution did not produce expected output"
+    return 1
+  }
+  echo "OK: direct bash command execution"
+}
+
+check_app_asar_not_forcing_sandbox() {
+  node <<'NODE'
+const fs = require("fs");
+const path = "/opt/WorkBuddy/resources/app.asar";
+let data;
+try {
+  data = fs.readFileSync(path).toString("latin1");
+} catch (e) {
+  console.error("FAIL: cannot read " + path + ": " + e.message);
+  process.exit(1);
+}
+
+const names = ["WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI", "ENABLE_LINUX_SANDBOX_CLI"];
+let count = 0;
+for (const name of names) {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const patterns = [
+    new RegExp(`(?:process\\.)?env\\s*\\[\\s*[^\\]\\n]*${escaped}[^\\]\\n]*\\]\\s*=\\s*(["'])1\\1`, "g"),
+    new RegExp(`(?:process\\.)?env\\.${escaped}\\s*=\\s*(["'])1\\1`, "g"),
+    new RegExp(`["']?${escaped}["']?\\s*:\\s*(["'])1\\1`, "g")
+  ];
+  for (const pattern of patterns) {
+    const matches = data.match(pattern);
+    if (matches) count += matches.length;
+  }
+}
+
+if (count !== 0) {
+  console.error(`FAIL: app.asar still contains ${count} forced CLI-sandbox=1 assignment(s)`);
+  process.exit(1);
+}
+console.log("OK: app.asar contains no forced CLI-sandbox=1 assignment");
+NODE
+}
+
+test_address_space() {
+  cat > "$WORK/address_space.c" <<'EOF'
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/resource.h>
+
+int main(void) {
+  struct rlimit rl;
+  const unsigned long long need = 6ULL * 1024ULL * 1024ULL * 1024ULL;
+
+  if (getrlimit(RLIMIT_AS, &rl) != 0) {
+    fprintf(stderr, "FAIL: getrlimit(RLIMIT_AS) failed: %s\n", strerror(errno));
+    return 1;
+  }
+
+  printf("RLIMIT_AS soft=%llu hard=%llu\n",
+         (unsigned long long)rl.rlim_cur,
+         (unsigned long long)rl.rlim_max);
+
+  if (rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < need) {
+    fprintf(stderr, "FAIL: RLIMIT_AS soft limit is below 6 GiB\n");
+    return 1;
+  }
+
+  void *p = mmap(NULL, (size_t)need, PROT_NONE,
+                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  if (p == MAP_FAILED) {
+    fprintf(stderr, "FAIL: could not reserve 6 GiB virtual address space: %s\n",
+            strerror(errno));
+    return 1;
+  }
+
+  printf("OK: reserved 6 GiB virtual address space at %p\n", p);
+  munmap(p, (size_t)need);
+  return 0;
+}
+EOF
+
+  gcc -O2 -Wall -Wextra -o "$WORK/address_space" "$WORK/address_space.c"
+  "$WORK/address_space"
 }
 
 test_core_tools() {
@@ -334,58 +440,23 @@ check_firefox_version() {
   echo "OK: Firefox version $version"
 }
 
-check_sandbox_components() {
-  local cli mode
-  cli="$(find /opt/WorkBuddy/resources/app.asar.unpacked/cli/vendor/sandbox -type f -name sandbox-cli -print -quit 2>/dev/null || true)"
-  [ -n "$cli" ] || { echo "FAIL: sandbox-cli not found"; return 1; }
-  echo "OK: sandbox-cli $cli"
-  "$cli" --version 2>&1 | sed -n '1p' || true
-  mode="$(stat -c '%a' /usr/bin/bwrap 2>/dev/null || true)"
-  [ "$mode" = "4755" ] || { echo "FAIL: /usr/bin/bwrap mode '$mode', expected 4755"; return 1; }
-  echo "OK: /usr/bin/bwrap mode 4755"
-}
-
-run_bwrap_attempt() {
-  local rc=0
-  if bwrap --ro-bind / / -- /bin/echo BUBBLEWRAP_INNER_SMOKE_OK 2>&1 | tee -a "$LOG_FILE"; then
-    rc=0
-  else
-    rc=$?
-  fi
-  echo "RESULT: inner bubblewrap exit code = $rc"
-  if [ "$rc" -eq 0 ]; then
-    echo "OK: inner bubblewrap sandbox launched"
-    return 0
-  fi
-  local caps_available=1
-  local cap
-  if command -v capsh >/dev/null 2>&1; then
-    for cap in "${REQUIRED_CAPS[@]}"; do
-      capsh --has-b="$cap" >/dev/null 2>&1 || caps_available=0
-    done
-  else
-    caps_available=0
-  fi
-  if [ "$caps_available" -eq 1 ]; then
-    echo "FAIL: inner bubblewrap launch failed although all required capabilities are available"
-    return 1
-  fi
-  echo "WARN: inner bubblewrap launch failed; capability context is classified by the root verifier"
-  return 2
-}
-
 log "===== Inner user-space verification ====="
 dump_environment | tee -a "$LOG_FILE"
 
 run_step "inner_environment" check_identity
+run_step "no_sandbox_environment" check_no_sandbox_environment
+run_step "no_capabilities" check_no_capabilities
 run_step "writable_user_paths" check_writable_dirs
+run_step "direct_command_execution" test_direct_command_execution
+run_step "app_asar_not_forcing_sandbox" check_app_asar_not_forcing_sandbox
+run_step "address_space_regression" test_address_space
 run_step "user_commands" check_commands \
   bash env cat chmod chown stat install cp diff sed grep sort tee capsh \
   gcc g++ make meson ninja pkg-config \
-  git curl wget jq rg tar xz gzip patch ssh node npm rsvg-convert bwrap firefox
+  git curl wget jq rg tar xz gzip patch ssh node npm rsvg-convert firefox
 run_step "user_command_versions" check_versions \
   gcc g++ make meson ninja pkg-config \
-  git curl wget jq rg tar xz gzip bwrap firefox node npm rsvg-convert
+  git curl wget jq rg tar xz gzip firefox node npm rsvg-convert
 run_step "core_tools_functional" test_core_tools
 run_step "git_functional" test_git
 run_step "curl_wget_functional" test_curl_wget
@@ -401,23 +472,6 @@ run_step "ssh_functional" test_ssh
 run_step "desktop_commands" check_desktop_commands
 run_step "workbuddy_paths" check_workbuddy_paths
 run_step "firefox_version" check_firefox_version
-run_step "sandbox_components" check_sandbox_components
-
-CURRENT_STEP="inner_bubblewrap_attempt"
-log "STEP START: $CURRENT_STEP"
-if run_bwrap_attempt; then
-  log "STEP PASS: $CURRENT_STEP"
-  PASSED_STEPS+=("$CURRENT_STEP")
-else
-  rc=$?
-  if [ "$rc" -eq 2 ]; then
-    skip_step "$CURRENT_STEP" "runtime capability limitation; authoritative check is the post-build docker run --cap-add SYS_ADMIN"
-  else
-    log "STEP FAIL: $CURRENT_STEP (exit=$rc)"
-    print_summary
-    exit "$rc"
-  fi
-fi
 
 log "===== Inner verification complete ====="
 print_summary

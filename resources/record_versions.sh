@@ -85,10 +85,10 @@ record_mode() {
 # Functionality checks: presence of all critical tools
 # ---------------------------------------------------------------------------
 for cmd in bash env cat chmod chown stat install cp diff sed grep sort tee \
-           dpkg-query setpriv capsh \
+           dpkg-query setpriv \
            gcc g++ make meson ninja pkg-config \
            git curl wget jq rg tar xz gzip patch ssh node npm \
-           dbus-daemon dbus-run-session rsvg-convert bwrap firefox; do
+           dbus-daemon dbus-run-session rsvg-convert firefox; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: critical command '$cmd' is missing." >&2
     exit 1
@@ -112,13 +112,14 @@ for path in /opt/WorkBuddy/workbuddy /usr/local/bin/start_session.sh \
   fi
 done
 
-if [ "$(stat -c '%a' /usr/bin/bwrap 2>/dev/null || true)" != "4755" ]; then
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: /usr/bin/bwrap is not setuid root (mode 4755)." >&2
+if [ -e /usr/bin/bwrap ]; then
+  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: /usr/bin/bwrap should not be installed in this image." >&2
   exit 1
 fi
 
-if [ "$(stat -c '%a' /opt/WorkBuddy/chrome-sandbox 2>/dev/null || true)" != "4755" ]; then
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: /opt/WorkBuddy/chrome-sandbox is not setuid root (mode 4755)." >&2
+if [ -e /opt/WorkBuddy/chrome-sandbox ] && \
+   [ "$(stat -c '%a' /opt/WorkBuddy/chrome-sandbox 2>/dev/null || true)" != "755" ]; then
+  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: /opt/WorkBuddy/chrome-sandbox is not mode 0755." >&2
   exit 1
 fi
 
@@ -204,12 +205,13 @@ record_dpkg "librsvg2-common" "librsvg2-common"
 record_dpkg "librsvg2-bin" "librsvg2-bin"
 
 # ---------------------------------------------------------------------------
-# Bubblewrap
+# WorkBuddy CLI sandbox
 # ---------------------------------------------------------------------------
-section "Bubblewrap"
-record_cmd "Bubblewrap" yes bwrap --version
-record_mode "Bubblewrap mode" /usr/bin/bwrap
-printf -- '- Bubblewrap source, %s\n' "upstream v0.11.2 built with -Dsupport_setuid=true (set by resources/install_bwrap_setuid.sh)" >> "$TMP"
+section "WorkBuddy CLI Sandbox"
+printf -- '- CLI sandbox backend, none\n' >> "$TMP"
+printf -- '- ENABLE_LINUX_SANDBOX_CLI, %s\n' "${ENABLE_LINUX_SANDBOX_CLI:-<unset>}" >> "$TMP"
+printf -- '- WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI, %s\n' "${WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI:-<unset>}" >> "$TMP"
+record_mode "Chromium sandbox helper mode" /opt/WorkBuddy/chrome-sandbox
 
 # ---------------------------------------------------------------------------
 # WorkBuddy and browser
@@ -217,7 +219,6 @@ printf -- '- Bubblewrap source, %s\n' "upstream v0.11.2 built with -Dsupport_set
 section "WorkBuddy and Browser"
 record_dpkg "WorkBuddy package" "workbuddy"
 record_path "WorkBuddy executable" "/opt/WorkBuddy/workbuddy"
-record_mode "Chromium sandbox helper mode" /opt/WorkBuddy/chrome-sandbox
 record_path "start_session.sh" /usr/local/bin/start_session.sh
 record_path "start_workbuddy.sh" /usr/local/bin/start_workbuddy.sh
 record_cmd "Firefox" yes firefox --version
