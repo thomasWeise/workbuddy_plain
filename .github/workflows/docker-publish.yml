@@ -34,12 +34,35 @@ jobs:
           ./workbuddy_download.sh
           ./firefox_download.sh
 
-      - name: Build and Push Docker image
+      - name: Build image locally for verification
         uses: docker/build-push-action@v7.4.0
         with:
           context: .
-          push: true
+          push: false
+          load: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             GITHUB_PROXY=
+
+      - name: Verify full session with runtime capabilities
+        run: |
+          inner="$PWD/resources/verify_plain_inner.sh"
+          if [ ! -f "$inner" ]; then
+            echo "::error::inner verification script not found at $inner"
+            exit 1
+          fi
+
+          image="${{ fromJSON(steps.meta.outputs.json).tags[0] }}"
+
+          docker run --rm --cap-add SYS_ADMIN \
+            -v "$inner:/tmp/verify_plain_inner.src:ro" \
+            "$image" \
+            /bin/bash -c 'install -m 0755 /tmp/verify_plain_inner.src /tmp/verify_plain_inner.sh && exec /usr/local/bin/start_session.sh /tmp/verify_plain_inner.sh'
+
+      - name: Push image
+        run: |
+          printf '%s\n' "${{ steps.meta.outputs.tags }}" | while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            docker push "$tag"
+          done

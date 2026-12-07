@@ -13,7 +13,15 @@ CURRENT_STEP="startup"
 PASSED_STEPS=()
 SKIPPED_STEPS=()
 WORK="$(mktemp -d "$HOME/.verify_plain.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+HTTP_SERVER_PID=""
+cleanup() {
+  if [ -n "$HTTP_SERVER_PID" ]; then
+    kill "$HTTP_SERVER_PID" >/dev/null 2>&1 || true
+    wait "$HTTP_SERVER_PID" >/dev/null 2>&1 || true
+  fi
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
 
 : > "$LOG_FILE"
 
@@ -152,12 +160,44 @@ test_git() {
 }
 
 test_curl_wget() {
-  printf 'local-content\n' > "$WORK/local.txt" || return 1
-  curl -fsS "file://$WORK/local.txt" -o "$WORK/curl.out" || { echo "FAIL: curl"; return 1; }
+  local port ready i
+  node -e '
+const http = require("http");
+const server = http.createServer((req, res) => {
+  res.writeHead(200, { "Content-Type": "text/plain" });
+  res.end("local-content\n");
+});
+server.listen(0, "127.0.0.1", () => {
+  process.stdout.write(String(server.address().port) + "\n");
+});
+' > "$WORK/http.port" 2> "$WORK/http-server.log" &
+  HTTP_SERVER_PID=$!
+
+  ready=0
+  for i in $(seq 1 20); do
+    port="$(sed -n '1p' "$WORK/http.port" 2>/dev/null || true)"
+    if [ -n "$port" ] && curl -fsS "http://127.0.0.1:$port/" -o "$WORK/curl.out" 2>/dev/null; then
+      ready=1
+      break
+    fi
+    sleep 0.1
+  done
+
+  if [ "$ready" -ne 1 ]; then
+    echo "FAIL: local HTTP server did not become ready"
+    cat "$WORK/http-server.log" 2>/dev/null || true
+    return 1
+  fi
+
   grep -q 'local-content' "$WORK/curl.out" || { echo "FAIL: curl output"; return 1; }
-  wget -q -O "$WORK/wget.out" "file://$WORK/local.txt" || { echo "FAIL: wget"; return 1; }
+  wget -q -O "$WORK/wget.out" "http://127.0.0.1:$port/" || { echo "FAIL: wget"; return 1; }
   grep -q 'local-content' "$WORK/wget.out" || { echo "FAIL: wget output"; return 1; }
-  echo "OK: curl and wget local fetch"
+
+  kill "$HTTP_SERVER_PID" >/dev/null 2>&1 || true
+  wait "$HTTP_SERVER_PID" >/dev/null 2>&1 || true
+  HTTP_SERVER_PID=""
+
+  echo "OK: curl and wget local HTTP fetch"
 }
 
 test_jq_ripgrep() {
