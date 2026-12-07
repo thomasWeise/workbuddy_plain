@@ -399,12 +399,16 @@ check_desktop_commands() {
 }
 
 check_workbuddy_paths() {
+  local path sandbox_mode
   for path in /opt/WorkBuddy/workbuddy /opt/firefox/firefox /opt/firefox/application.ini; do
     [ -e "$path" ] || { echo "FAIL: missing $path"; return 1; }
     echo "OK: present $path"
   done
   [ -x /opt/WorkBuddy/workbuddy ] || { echo "FAIL: /opt/WorkBuddy/workbuddy not executable"; return 1; }
   [ -x /opt/firefox/firefox ] || { echo "FAIL: /opt/firefox/firefox not executable"; return 1; }
+  sandbox_mode="$(stat -c '%a' /opt/WorkBuddy/chrome-sandbox 2>/dev/null || true)"
+  [ "$sandbox_mode" = "4755" ] || { echo "FAIL: /opt/WorkBuddy/chrome-sandbox mode is '$sandbox_mode', expected 4755"; return 1; }
+  echo "OK: Chromium SUID sandbox helper mode 4755"
   echo "OK: WorkBuddy and Firefox executables"
 }
 

@@ -217,7 +217,7 @@ The CLI sandbox is active, but without a separate mount namespace.
 ### 4.5. Bubblewrap stays unprivileged
 The image installs the distribution `bubblewrap` package explicitly.
 `/usr/bin/bwrap` is mode `0755`, not setuid.
-o compiler toolchain and no setuid build are needed.
+No compiler toolchain and no setuid build are needed.
 
 The binary is present so WorkBuddy can probe and select the backend.
 The namespace path itself is unavailable in this container, so WorkBuddy falls back to seccomp-only supervision.
@@ -237,40 +237,47 @@ The run scripts do not add `--cap-add SYS_ADMIN`, `--cap-add NET_ADMIN`, or `--c
 Adding them would grant unnecessary privileges without enabling the Bubblewrap namespace path, because the failure here is the missing user namespace, not the capability set.
 
 
-### 4.8. No setuid helper is used
+### 4.8. No setuid Bubblewrap helper is used
 `/usr/bin/bwrap` is mode `0755`, not setuid.
-The CLI sandbox does not depend on setuid execution in this image, so there is no need for `nosuid` or `no-new-privs` exceptions.
+The WorkBuddy CLI sandbox does not depend on setuid Bubblewrap in this image. The separate Chromium helper described in section 4.10 is still setuid.
 
 
-### 4.9. Electron's own sandbox is weakened for GUI compatibility
+### 4.9. Electron's sandbox helpers are configured separately
 To make dialogs such as "Save As" work, `start_session.sh` sets:
 
 ```text
 GLYCIN_DISABLE_SANDBOX=i-know-the-risks
 ```
 
-This weakens Electron/Chromium's internal sandbox inside the container.  
-It is separate from the CLI sandbox discussed above.  
-The trade-off is acceptable only because Docker is intended to provide the outer isolation.  
-Do not reuse this setting for a WorkBuddy installation directly on the host.
+This weakens the Glycin file-dialog helper, not the whole Electron/Chromium sandbox.  
+The Chromium SUID sandbox helper remains enabled and must be configured as described in section 4.10.  
+Both are separate from the WorkBuddy CLI sandbox discussed above.  
+Do not reuse these settings for a WorkBuddy installation directly on the host.
 
 
-### 4.10. The Chromium sandbox helper is not setuid root
-`install_workbuddy.sh` sets `/opt/WorkBuddy/chrome-sandbox` to `root:root 0755`, and the build verifier asserts that mode.  
-This avoids another setuid helper inside the container. Rootless Docker is still preferred, and rootful Docker remains discouraged.
+### 4.10. The Chromium sandbox helper is setuid root
+Electron/Chromium requires `/opt/WorkBuddy/chrome-sandbox` to be owned by `root` and have mode `4755`. Otherwise the GUI aborts with:
+
+```text
+The SUID sandbox helper binary was found, but is not configured correctly.
+Rather than run without sandboxing I'm aborting now.
+```
+
+`install_workbuddy.sh` therefore sets `/opt/WorkBuddy/chrome-sandbox` to `root:root 4755`, and the build verifier asserts that mode. This is separate from the unprivileged `bwrap` backend probe in section 4.5. With rootless Docker, container root is mapped to an unprivileged host user; rootful Docker remains discouraged.
 
 
 ### 4.11. Build-time and post-build verification
 The Docker build verifies that:
 
 - `bubblewrap` is installed, `/usr/bin/bwrap` is not setuid, and `bwrap --version` works;
+- `/opt/WorkBuddy/chrome-sandbox` is owned by `root` and has mode `4755`;
 - the sandbox environment variables and `WB_SANDBOX_BACKEND=bwrap` are forwarded;
 - the session has no effective or ambient capabilities;
 - a 6 GiB virtual address space can still be reserved, so the old 4 GiB `RLIMIT_AS` regression has not returned;
 - all tools exist, report versions, and work as `user`;
 - `app.asar` contains no forced sandbox-disable assignment and the CLI config reports `sandbox.enabled=false`.
 
-The inner verifier is executed through the real capability-free `start_session.sh` path. It records sandbox helper processes and sockets as information rather than requiring them, because the WorkBuddy GUI is not running during that check.
+The inner verifier is executed through the real capability-free `start_session.sh` path. It records sandbox helper processes and sockets as information rather than requiring them, because the WorkBuddy GUI is not running during that check; the `chrome-sandbox` mode check is therefore the guard against the SUID-sandbox startup abort.
 
 The GitHub Actions workflow repeats the same verification in a freshly started container and uploads the logs. ACP and background command execution remain informational skips.
 

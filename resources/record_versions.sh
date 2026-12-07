@@ -123,8 +123,8 @@ else
 fi
 
 if [ -e /opt/WorkBuddy/chrome-sandbox ] && \
-   [ "$(stat -c '%a' /opt/WorkBuddy/chrome-sandbox 2>/dev/null || true)" != "755" ]; then
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: /opt/WorkBuddy/chrome-sandbox is not mode 0755." >&2
+   [ "$(stat -c '%a' /opt/WorkBuddy/chrome-sandbox 2>/dev/null || true)" != "4755" ]; then
+  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: /opt/WorkBuddy/chrome-sandbox is not mode 4755." >&2
   exit 1
 fi
 

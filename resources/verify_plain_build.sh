@@ -167,7 +167,7 @@ run_step "required_paths" check_paths \
   "$VERSION_REPORT"
 
 run_step "privilege_modes" check_modes \
-  /opt/WorkBuddy/chrome-sandbox 755
+  /opt/WorkBuddy/chrome-sandbox 4755
 
 run_step "bubblewrap_unprivileged_backend" bash -c '
   if [ ! -e /usr/bin/bwrap ]; then
