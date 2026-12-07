@@ -1,0 +1,248 @@
+#!/usr/bin/env bash
+
+# Build-time verification orchestrator for workbuddy_plain.
+# Runs as root at the very end of the plain Dockerfile, after version dumps.
+# No build arguments are required; the script auto-detects its environment.
+set -o pipefail
+set -o errtrace
+set -o nounset
+set -o errexit
+
+LOG_FILE="/tmp/workbuddy_plain_verification.log"
+FINAL_LOG="/home/user/workbuddy_plain_verification.log"
+INNER="/tmp/verify_plain_inner.sh"
+CURRENT_STEP="startup"
+PASSED_STEPS=()
+SKIPPED_STEPS=()
+
+: > "$LOG_FILE"
+
+ts() {
+  date +'%0Y-%0m-%0d %0R:%0S'
+}
+
+log() {
+  printf '%s %s\n' "$(ts)" "$*" | tee -a "$LOG_FILE"
+}
+
+print_summary() {
+  log "SUMMARY: passed steps: ${PASSED_STEPS[*]:-<none>}"
+  log "SUMMARY: skipped steps: ${SKIPPED_STEPS[*]:-<none>}"
+  log "SUMMARY: current step: $CURRENT_STEP"
+}
+
+finalize_log() {
+  local rc=$?
+  cp "$LOG_FILE" "$FINAL_LOG" >/dev/null 2>&1 || true
+  chown user:user "$FINAL_LOG" >/dev/null 2>&1 || true
+  chmod 0644 "$FINAL_LOG" >/dev/null 2>&1 || true
+  return "$rc"
+}
+
+on_err() {
+  local rc=$?
+  log "FAIL: unexpected error in step '$CURRENT_STEP' (exit=$rc, line=$LINENO, command=$BASH_COMMAND)"
+  print_summary
+  return "$rc"
+}
+
+trap on_err ERR
+trap finalize_log EXIT
+
+run_step() {
+  local name="$1"
+  shift
+  CURRENT_STEP="$name"
+  log "STEP START: $name"
+  local rc=0
+  set +e
+  "$@" 2>&1 | tee -a "$LOG_FILE"
+  rc=${PIPESTATUS[0]}
+  set -e
+  if [ "$rc" -ne 0 ]; then
+    log "STEP FAIL: $name (exit=$rc)"
+    print_summary
+    exit "$rc"
+  fi
+  log "STEP PASS: $name"
+  PASSED_STEPS+=("$name")
+}
+
+skip_step() {
+  local name="$1"
+  shift
+  log "STEP SKIP: $name -- $*"
+  SKIPPED_STEPS+=("$name")
+}
+
+check_commands() {
+  local cmd path
+  for cmd in "$@"; do
+    if path="$(command -v "$cmd" 2>/dev/null)"; then
+      log "  COMMAND OK: $cmd -> $path"
+    else
+      log "  COMMAND FAIL: $cmd not found"
+      return 1
+    fi
+  done
+}
+
+check_paths() {
+  local path
+  for path in "$@"; do
+    if [ -e "$path" ]; then
+      log "  PATH OK: $path"
+    else
+      log "  PATH FAIL: $path missing"
+      return 1
+    fi
+  done
+}
+
+check_modes() {
+  local path expected actual
+  while [ "$#" -ge 2 ]; do
+    path="$1"
+    expected="$2"
+    shift 2
+    actual="$(stat -c '%a' "$path" 2>/dev/null || true)"
+    if [ "$actual" = "$expected" ]; then
+      log "  MODE OK: $path = $actual"
+    else
+      log "  MODE FAIL: $path = '${actual:-missing}', expected '$expected'"
+      return 1
+    fi
+  done
+}
+
+dump_file() {
+  local label="$1"
+  local path="$2"
+  log "FILE DUMP START: $label ($path)"
+  if [ -r "$path" ]; then
+    sed -n '1,240p' "$path" | tee -a "$LOG_FILE"
+    log "FILE DUMP END: $label"
+  else
+    log "FILE DUMP FAIL: $label is not readable"
+    return 1
+  fi
+}
+
+[ "$(id -u)" -eq 0 ] || { log "FAIL: verify_plain_build.sh must run as root"; exit 1; }
+[ -f "$INNER" ] || { log "FAIL: inner verification script not found at $INNER"; exit 1; }
+
+log "===== Build-time verification of workbuddy_plain ====="
+log "User: $(id)"
+log "Inner script: $INNER"
+log "Log file: $LOG_FILE"
+log "Final log: $FINAL_LOG"
+
+run_step "static_commands" check_commands \
+  bash env cat chmod chown stat install cp dpkg-query sed grep sort tee \
+  setpriv su dbus-daemon dbus-run-session capsh \
+  curl wget git jq rg tar xz gzip patch ssh node npm firefox bwrap
+
+run_step "workbuddy_package" bash -c '
+  version="$(dpkg-query -W -f=\"\${Version}\" workbuddy 2>/dev/null || true)"
+  if [ -z "$version" ]; then
+    echo "FAIL: dpkg package workbuddy is not installed"
+    exit 1
+  fi
+  echo "OK: workbuddy package version $version"
+'
+
+run_step "required_paths" check_paths \
+  /opt/WorkBuddy/workbuddy \
+  /opt/firefox/firefox \
+  /usr/local/bin/start_session.sh \
+  /usr/local/bin/start_workbuddy.sh \
+  /home/user/workbuddy_plain_versions.md
+
+run_step "setuid_modes" check_modes \
+  /usr/bin/bwrap 4755 \
+  /opt/WorkBuddy/chrome-sandbox 4755
+
+run_step "version_report" bash -c '
+  report="/home/user/workbuddy_plain_versions.md"
+  if [ ! -s "$report" ]; then
+    echo "FAIL: version report missing or empty: $report"
+    exit 1
+  fi
+  echo "OK: version report has $(wc -l < "$report") lines"
+'
+
+run_step "version_report_dump" dump_file "plain version report" /home/user/workbuddy_plain_versions.md
+
+CURRENT_STEP="user_runtime_preparation"
+log "STEP START: $CURRENT_STEP"
+USER_ID="$(id -u user)"
+install -d -o user -g user -m 0700 "/run/user/$USER_ID"
+log "OK: /run/user/$USER_ID prepared"
+rm -f /run/dbus/pid
+if dbus-daemon --system --fork; then
+  log "OK: system D-Bus daemon started"
+else
+  log "WARN: system D-Bus daemon could not be started; session D-Bus will still be tested"
+fi
+log "STEP PASS: $CURRENT_STEP"
+PASSED_STEPS+=("$CURRENT_STEP")
+
+CURRENT_STEP="capability_detection"
+log "STEP START: $CURRENT_STEP"
+capsh --print 2>&1 | tee -a "$LOG_FILE" || true
+CAP_SYS_ADMIN_AVAILABLE=0
+if capsh --has-b=cap_sys_admin >/dev/null 2>&1; then
+  CAP_SYS_ADMIN_AVAILABLE=1
+fi
+log "OK: CAP_SYS_ADMIN in bounding set = $CAP_SYS_ADMIN_AVAILABLE"
+log "STEP PASS: $CURRENT_STEP"
+PASSED_STEPS+=("$CURRENT_STEP")
+
+CURRENT_STEP="direct_bubblewrap_attempt"
+log "STEP START: $CURRENT_STEP"
+BWRAP_RC=0
+set +e
+setpriv --reuid=user --regid=user --init-groups \
+  env HOME=/home/user USER=user LOGNAME=user SHELL=/bin/bash \
+      WB_SANDBOX_BACKEND=bwrap \
+  bwrap --ro-bind / / -- /bin/echo BUBBLEWRAP_BUILD_SMOKE_OK 2>&1 | tee -a "$LOG_FILE"
+BWRAP_RC=${PIPESTATUS[0]}
+set -e
+log "RESULT: direct bubblewrap exit code = $BWRAP_RC"
+if [ "$BWRAP_RC" -eq 0 ]; then
+  log "STEP PASS: $CURRENT_STEP"
+  PASSED_STEPS+=("$CURRENT_STEP")
+elif [ "$CAP_SYS_ADMIN_AVAILABLE" -eq 0 ]; then
+  skip_step "$CURRENT_STEP" "CAP_SYS_ADMIN is absent in this build environment; full runtime sandbox verification requires docker run --cap-add SYS_ADMIN"
+else
+  log "STEP FAIL: $CURRENT_STEP (bubblewrap failed although CAP_SYS_ADMIN is available)"
+  print_summary
+  exit "$BWRAP_RC"
+fi
+
+if [ "$CAP_SYS_ADMIN_AVAILABLE" -eq 1 ]; then
+  run_step "full_start_session" /usr/local/bin/start_session.sh "$INNER"
+else
+  skip_step "full_start_session" "CAP_SYS_ADMIN is absent; start_session.sh requires the runtime capability handoff"
+fi
+
+run_step "build_safe_session" \
+  setpriv --reuid=user --regid=user --init-groups \
+  env HOME=/home/user \
+      USER=user \
+      LOGNAME=user \
+      SHELL=/bin/bash \
+      PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+      XDG_RUNTIME_DIR="/run/user/$USER_ID" \
+      DISPLAY=:99 \
+      XAUTHORITY=/dev/null \
+      GLYCIN_DISABLE_SANDBOX=i-know-the-risks \
+      LIBGL_ALWAYS_SOFTWARE=1 \
+      GALLIUM_DRIVER=llvmpipe \
+      MESA_LOADER_DRIVER_OVERRIDE=swrast \
+      WB_SANDBOX_BACKEND=bwrap \
+      dbus-run-session -- /bin/bash "$INNER"
+
+log "===== Verification complete ====="
+print_summary
+log "OK: workbuddy_plain build-time verification finished"

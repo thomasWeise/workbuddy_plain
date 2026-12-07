@@ -18,6 +18,8 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     --mount=type=bind,source=resources/install_firefox_user.sh,target=/tmp/install_firefox_user.sh \
     --mount=type=bind,source=resources/install_workbuddy.sh,target=/tmp/install_workbuddy.sh \
     --mount=type=bind,source=resources/record_versions.sh,target=/tmp/record_versions.sh \
+    --mount=type=bind,source=resources/verify_plain_build.sh,target=/tmp/verify_plain_build.sh \
+    --mount=type=bind,source=resources/verify_plain_inner.sh,target=/tmp/verify_plain_inner.sh \
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Welcome to building the plain WorkBuddy Image." &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): First we update the apt-cache." &&\
     apt-get -y update &&\
@@ -114,6 +116,8 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     su user -c "/bin/bash /tmp/record_versions.sh" &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now dumping all versions of all installed tools." &&\
     cat /home/user/workbuddy_plain_versions.md &&\
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Verifying the built plain image." &&\
+    /bin/bash /tmp/verify_plain_build.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): All is done, we built the image workbuddy_plain."
 
 # This is needed so that we can share the display and actually start the GUI.
