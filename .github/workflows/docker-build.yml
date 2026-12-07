@@ -66,6 +66,6 @@ jobs:
       - name: Verify full session with runtime capabilities
         run: |
           docker run --rm --cap-add SYS_ADMIN \
-            -v "$PWD/workbuddy_plain/resources/verify_plain_inner.sh:/tmp/verify_plain_inner.sh:ro" \
+            -v "$PWD/workbuddy_plain/resources/verify_plain_inner.sh:/tmp/verify_plain_inner.src:ro" \
             workbuddy_plain:test \
-            /usr/local/bin/start_session.sh /tmp/verify_plain_inner.sh
+            /bin/bash -c 'install -m 0755 /tmp/verify_plain_inner.src /tmp/verify_plain_inner.sh && exec /usr/local/bin/start_session.sh /tmp/verify_plain_inner.sh'

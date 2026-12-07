@@ -169,9 +169,10 @@ run_bwrap_attempt() {
   echo "RESULT: inner bubblewrap exit code = $rc"
   if [ "$rc" -eq 0 ]; then
     echo "OK: inner bubblewrap sandbox launched"
-  else
-    echo "WARN: inner bubblewrap launch failed; capability context is classified by the root verifier"
+    return 0
   fi
+  echo "WARN: inner bubblewrap launch failed; capability context is classified by the root verifier"
+  return 2
 }
 
 log "===== Inner user-space verification ====="
@@ -187,7 +188,22 @@ run_step "desktop_commands" check_desktop_commands
 run_step "workbuddy_paths" check_workbuddy_paths
 run_step "firefox_version" check_firefox_version
 run_step "sandbox_components" check_sandbox_components
-run_step "inner_bubblewrap_attempt" run_bwrap_attempt
+
+CURRENT_STEP="inner_bubblewrap_attempt"
+log "STEP START: $CURRENT_STEP"
+if run_bwrap_attempt; then
+  log "STEP PASS: $CURRENT_STEP"
+  PASSED_STEPS+=("$CURRENT_STEP")
+else
+  rc=$?
+  if [ "$rc" -eq 2 ]; then
+    skip_step "$CURRENT_STEP" "runtime capability limitation; authoritative check is the post-build docker run --cap-add SYS_ADMIN"
+  else
+    log "STEP FAIL: $CURRENT_STEP (exit=$rc)"
+    print_summary
+    exit "$rc"
+  fi
+fi
 
 log "===== Inner verification complete ====="
 print_summary
