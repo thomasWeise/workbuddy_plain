@@ -55,10 +55,11 @@ run_step() {
   CURRENT_STEP="$name"
   log "STEP START: $name"
   local rc=0
-  set +e
-  "$@" 2>&1 | tee -a "$LOG_FILE"
-  rc=${PIPESTATUS[0]}
-  set -e
+  if "$@" 2>&1 | tee -a "$LOG_FILE"; then
+    rc=0
+  else
+    rc=$?
+  fi
   if [ "$rc" -ne 0 ]; then
     log "STEP FAIL: $name (exit=$rc)"
     print_summary
@@ -178,6 +179,8 @@ log "STEP START: $CURRENT_STEP"
 USER_ID="$(id -u user)"
 install -d -o user -g user -m 0700 "/run/user/$USER_ID"
 log "OK: /run/user/$USER_ID prepared"
+install -d -o user -g user -m 0755 /home/user/.workbuddy /home/user/WorkBuddy
+log "OK: /home/user/.workbuddy and /home/user/WorkBuddy prepared"
 rm -f /run/dbus/pid
 if dbus-daemon --system --fork; then
   log "OK: system D-Bus daemon started"
@@ -201,13 +204,14 @@ PASSED_STEPS+=("$CURRENT_STEP")
 CURRENT_STEP="direct_bubblewrap_attempt"
 log "STEP START: $CURRENT_STEP"
 BWRAP_RC=0
-set +e
-setpriv --reuid=user --regid=user --init-groups \
+if setpriv --reuid=user --regid=user --init-groups \
   env HOME=/home/user USER=user LOGNAME=user SHELL=/bin/bash \
       WB_SANDBOX_BACKEND=bwrap \
-  bwrap --ro-bind / / -- /bin/echo BUBBLEWRAP_BUILD_SMOKE_OK 2>&1 | tee -a "$LOG_FILE"
-BWRAP_RC=${PIPESTATUS[0]}
-set -e
+  bwrap --ro-bind / / -- /bin/echo BUBBLEWRAP_BUILD_SMOKE_OK 2>&1 | tee -a "$LOG_FILE"; then
+  BWRAP_RC=0
+else
+  BWRAP_RC=$?
+fi
 log "RESULT: direct bubblewrap exit code = $BWRAP_RC"
 if [ "$BWRAP_RC" -eq 0 ]; then
   log "STEP PASS: $CURRENT_STEP"

@@ -58,3 +58,14 @@ jobs:
         with:
           context: .
           push: false
+          load: true
+          tags: workbuddy_plain:test
+          build-args: |
+            GITHUB_PROXY=
+
+      - name: Verify full session with runtime capabilities
+        run: |
+          docker run --rm --cap-add SYS_ADMIN \
+            -v "$PWD/workbuddy_plain/resources/verify_plain_inner.sh:/tmp/verify_plain_inner.sh:ro" \
+            workbuddy_plain:test \
+            /usr/local/bin/start_session.sh /tmp/verify_plain_inner.sh

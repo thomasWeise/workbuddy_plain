@@ -1,6 +1,9 @@
 # syntax=docker/dockerfile:1.4
 FROM ubuntu:26.10
 
+# The github proxy we are going to use.
+ARG GITHUB_PROXY="https://ghproxy.net/"
+
 # Set locale to C.UTF-8
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
@@ -13,6 +16,7 @@ COPY resources/start_session.sh /usr/local/bin/start_session.sh
 
 RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     --mount=type=bind,source=firefox.tar.xz,target=/tmp/firefox.tar.xz \
+    --mount=type=bind,source=resources/install_bwrap_setuid.sh,target=/tmp/install_bwrap_setuid.sh \
     --mount=type=bind,source=resources/install_dbus.sh,target=/tmp/install_dbus.sh \
     --mount=type=bind,source=resources/install_firefox_root.sh,target=/tmp/install_firefox_root.sh \
     --mount=type=bind,source=resources/install_firefox_user.sh,target=/tmp/install_firefox_user.sh \
@@ -31,7 +35,7 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
 	apt-get install -y --fix-missing --no-install-recommends \
         adwaita-icon-theme \
         adwaita-icon-theme-full \
-        bubblewrap \
+        build-essential \
         ca-certificates \
         curl \
         dbus \
@@ -54,6 +58,7 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
         libatk-bridge2.0-0 \
         libcanberra-gtk3-module \
         libcairo2 \
+        libcap-dev \
         libcups2 \
 		libgbm1 \
 		libdrm2 \
@@ -76,10 +81,13 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
 		libxrandr2 \
 		libxss1 \
         libxt6 \
+        meson \
+        ninja-build \
         nodejs \
         npm \
         openssh-client \
         patch \
+        pkg-config \
         ripgrep \
         shared-mime-info \
         wget \
@@ -96,6 +104,8 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
 	rm -rf /var/cache/apt/archives/ &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now updating fonts cache, so that WorkBuddy finds the Chinese fonts." &&\
     fc-cache -fv &&\
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Installing setuid-capable Bubblewrap." &&\
+    /bin/bash /tmp/install_bwrap_setuid.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Invoking Firefox installer." &&\
     /bin/bash /tmp/install_firefox_root.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Invoking WorkBuddy installing." &&\
@@ -109,9 +119,6 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     chmod +x /usr/local/bin/start_session.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Setting up Firefox for user account." &&\
     su user -c "/bin/bash /tmp/install_firefox_user.sh" &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Enabling Bubblewrap's supported privileged mode." &&\
-    chown root:root /usr/bin/bwrap &&\
-    chmod 4755 /usr/bin/bwrap &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Collecting all versions." &&\
     su user -c "/bin/bash /tmp/record_versions.sh" &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now dumping all versions of all installed tools." &&\

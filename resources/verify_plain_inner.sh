@@ -44,10 +44,11 @@ run_step() {
   CURRENT_STEP="$name"
   log "STEP START: $name"
   local rc=0
-  set +e
-  "$@" 2>&1 | tee -a "$LOG_FILE"
-  rc=${PIPESTATUS[0]}
-  set -e
+  if "$@" 2>&1 | tee -a "$LOG_FILE"; then
+    rc=0
+  else
+    rc=$?
+  fi
   if [ "$rc" -ne 0 ]; then
     log "STEP FAIL: $name (exit=$rc)"
     print_summary
@@ -160,10 +161,11 @@ check_sandbox_components() {
 
 run_bwrap_attempt() {
   local rc=0
-  set +e
-  bwrap --ro-bind / / -- /bin/echo BUBBLEWRAP_INNER_SMOKE_OK
-  rc=$?
-  set -e
+  if bwrap --ro-bind / / -- /bin/echo BUBBLEWRAP_INNER_SMOKE_OK 2>&1 | tee -a "$LOG_FILE"; then
+    rc=0
+  else
+    rc=$?
+  fi
   echo "RESULT: inner bubblewrap exit code = $rc"
   if [ "$rc" -eq 0 ]; then
     echo "OK: inner bubblewrap sandbox launched"
