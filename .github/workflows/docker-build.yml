@@ -71,7 +71,7 @@ jobs:
             exit 1
           fi
       
-          docker run --rm --cap-add \
+          docker run --rm \
             --cap-add SYS_ADMIN \
             --cap-add NET_ADMIN \
             --cap-add SYS_PTRACE \

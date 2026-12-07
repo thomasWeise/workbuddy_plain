@@ -15,10 +15,11 @@ So it runs in a sandbox inside a container.
 This has two advantages:
 
 1. We can mount a directory into the container to share data.
-   We also need to allow WorkBuddy to access the screen&nbsp;(and we had to [weaken its inner sandbox](#4-security-and-capability-notes) to make it work).
+   We also need to allow WorkBuddy to access the screen.
    Apart from that, we can more or less keep the system isolated from it.
-   This container is particularly intended for use with [rootless Docker](https://thomasweise.github.io/posts/2026-11-17-installing-rootless-docker-on-ubuntu-in-china) installations and should **not be used in rootful Docker environments**.
-   This should at least keep your data isolated from the agent unless you want to explicitly share it, offering an additional layer of protection against errors.
+   This should at least keep your data isolated from the agent unless you want to explicitly share it.
+   Then again, sadly, we had to make [many security concessions and weaken WorkBuddy's inner sandbox](#4-security-and-capability-notes) to get it to work.
+   Therefore, this container is intended for use with [rootless Docker](https://thomasweise.github.io/posts/2026-11-17-installing-rootless-docker-on-ubuntu-in-china) installations and should **not be used in rootful Docker environments**.
 2. By putting WorkBuddy into a container, we can develop images where all the software and tools that WorkBuddy needs are installed together in a consistent image.
    For example, in [`workbuddy_cs`](https://thomasweise.github.io/workbuddy_cs), we put a computer science pipeline on top of this plain installation.
    Without the container, we would need to install many additional tools into our productive system.
