@@ -85,7 +85,7 @@ record_mode() {
 # Functionality checks: presence of all critical tools
 # ---------------------------------------------------------------------------
 for cmd in bash env cat chmod chown stat install cp diff sed grep sort tee \
-           dpkg-query setpriv python3 \
+           dpkg-query setpriv python3 bwrap \
            git curl wget jq rg tar xz gzip patch ssh node npm \
            dbus-daemon dbus-run-session rsvg-convert firefox; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
@@ -94,7 +94,7 @@ for cmd in bash env cat chmod chown stat install cp diff sed grep sort tee \
   fi
 done
 
-for pkg in python3 git curl wget jq ripgrep xz-utils patch openssh-client \
+for pkg in python3 bubblewrap git curl wget jq ripgrep xz-utils patch openssh-client \
            librsvg2-2 librsvg2-common librsvg2-bin dbus dbus-x11; do
   if [ -z "$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null || true)" ]; then
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: critical package '$pkg' is missing." >&2
@@ -112,14 +112,14 @@ done
 
 if [ -e /usr/bin/bwrap ]; then
   mode="$(stat -c '%a' /usr/bin/bwrap 2>/dev/null || true)"
-  printf -- '- Bubblewrap package binary, installed but unused, mode %s, %s\n' \
+  printf -- '- Bubblewrap backend probe, installed but namespace-inactive, mode %s, %s\n' \
     "$mode" /usr/bin/bwrap >> "$TMP"
   if [ "$mode" = "4755" ]; then
     echo "... ERROR: /usr/bin/bwrap is setuid root." >&2
     exit 1
   fi
 else
-  printf -- '- Bubblewrap package binary, not installed\n' >> "$TMP"
+  printf -- '- Bubblewrap backend probe, not installed\n' >> "$TMP"
 fi
 
 if [ -e /opt/WorkBuddy/chrome-sandbox ] && \
@@ -153,6 +153,8 @@ record_dpkg "gzip" "gzip"
 record_dpkg "tar" "tar"
 record_cmd "Python 3" yes python3 --version
 record_dpkg "python3" "python3"
+record_cmd "Bubblewrap" yes bwrap --version
+record_dpkg "bubblewrap" "bubblewrap"
 
 # ---------------------------------------------------------------------------
 # Network, text, and repository tools
@@ -193,7 +195,8 @@ record_dpkg "librsvg2-bin" "librsvg2-bin"
 # WorkBuddy CLI sandbox
 # ---------------------------------------------------------------------------
 section "WorkBuddy CLI Sandbox"
-printf -- '- CLI sandbox backend, none\n' >> "$TMP"
+printf -- '- CLI sandbox backend, bwrap probe with seccomp-only fallback\n' >> "$TMP"
+printf -- '- WB_SANDBOX_BACKEND, %s\n' "${WB_SANDBOX_BACKEND:-<unset>}" >> "$TMP"
 printf -- '- ENABLE_LINUX_SANDBOX_CLI, %s\n' "${ENABLE_LINUX_SANDBOX_CLI:-<unset>}" >> "$TMP"
 printf -- '- WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI, %s\n' "${WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI:-<unset>}" >> "$TMP"
 printf -- '- app.asar SHA256, %s\n' "$(sha256sum /opt/WorkBuddy/resources/app.asar 2>/dev/null | awk '{print $1}' || true)" >> "$TMP"

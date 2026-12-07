@@ -8,10 +8,12 @@ ARG GITHUB_PROXY="https://ghproxy.net/"
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
 
-# Disable the WorkBuddy Linux CLI sandbox.
-# The Docker container is the only sandbox used by this image.
-ENV ENABLE_LINUX_SANDBOX_CLI=0
-ENV WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI=0
+# Let WorkBuddy select the Bubblewrap backend for its Linux CLI sandbox.
+# Bubblewrap stays unprivileged; in this container its user-namespace probe
+# fails and WorkBuddy falls back to its seccomp-only supervisor.
+ENV ENABLE_LINUX_SANDBOX_CLI=1
+ENV WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI=1
+ENV WB_SANDBOX_BACKEND=bwrap
 
 COPY resources/start_workbuddy.sh /usr/local/bin/start_workbuddy.sh
 COPY resources/start_session.sh /usr/local/bin/start_session.sh
@@ -36,6 +38,7 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
 	apt-get install -y --fix-missing --no-install-recommends \
         adwaita-icon-theme \
         adwaita-icon-theme-full \
+        bubblewrap \
         ca-certificates \
         curl \
         dbus \

@@ -165,25 +165,26 @@ Now you can use WorkBuddy.
 
 
 ## 4. Security and Capability Notes
-This image deliberately gives WorkBuddy a working Linux CLI sandbox inside a Docker container.  
-That requires several privileged mechanisms.  
-They are safe only if Docker is treated as the real outer boundary and if the image is used in the intended single-user workflow.
+This image keeps WorkBuddy's Linux CLI sandbox enabled, but selects the Bubblewrap backend in an environment where Bubblewrap user namespaces are unavailable.
+WorkBuddy therefore degrades to its seccomp-only supervisor.
+Docker remains the real outer boundary.
 
 
 ### 4.1. The container is the outer security boundary
 The image starts as `root`, installs software, prepares runtime directories, starts D-Bus, and then launches WorkBuddy as the unprivileged account `user`.  
-However, the CLI sandbox, the Chromium helper, and several runtime checks still require privileges inside the container.
+No inheritable or ambient capabilities are handed to that session.
 
 Therefore:
 
 - Docker, preferably rootless Docker, is the main isolation boundary;
+- the CLI sandbox adds approval rules, denied paths, banned-program checks, and pre-write backups, but it does not provide mount-namespace isolation here;
 - do not treat the `user` account inside the container as a strong boundary against processes already inside the container;
 - do not expose the Docker socket;
 - do not run this image on a trusted multi-user host where arbitrary local users should be isolated from the container's resources;
 - do not reuse these launch settings for a host installation of WorkBuddy.
 
-The extra sandbox layers below are defense-in-depth.  
-They restrict WorkBuddy subprocesses, but they do not replace Docker.
+The degraded sandbox is defense-in-depth.  
+It restricts WorkBuddy subprocesses through a seccomp notify supervisor, but it does not replace Docker.
 
 
 ### 4.2. X11 display access is deliberately broad
@@ -205,96 +206,40 @@ Do not make the cookie file world-readable: anyone who can read it can access th
 Also note that the X11 Unix socket is mounted into the container, so any container process with valid authorization can reach the X server.
 
 
-### 4.4. WorkBuddy's CLI sandbox uses Bubblewrap
-The image sets:
+### 4.4. WorkBuddy's CLI sandbox selects Bubblewrap
+The image sets `WB_SANDBOX_BACKEND=bwrap`, keeps `ENABLE_LINUX_SANDBOX_CLI=1` and `WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI=1`, and `start_session.sh` forwards those values.
 
-```text
-WB_SANDBOX_BACKEND=bwrap
-```
-
-and `start_session.sh` forwards this value with `bwrap` as fallback.
-
-The default minijail backend was tested in this nested-container setup.  
-It either failed during mount setup with exit code 251 (`MINIJAIL_ERR_MOUNT`) or degraded to seccomp-only without the namespace/mount layer.  
-Minijail therefore does not provide the required sandbox here.
-
-Bubblewrap is used instead.  
-The CLI sandbox stays enabled; it is not disabled or replaced by a no-op.
+Because Bubblewrap user namespaces are unavailable in this container, WorkBuddy cannot create a namespace sandbox.
+Its own probe reports `user_ns=false` and it degrades to `level=seccomp_only` with `seccomp_mode=notify_supervisor`.
+The CLI sandbox is active, but without a separate mount namespace.
 
 
-### 4.5. Why Bubblewrap is built from source at v0.11.2
-The distribution version of Bubblewrap in the base system is built without setuid support.  
-When installed setuid, it rejects execution with:
+### 4.5. Bubblewrap stays unprivileged
+The image installs the distribution `bubblewrap` package explicitly.
+`/usr/bin/bwrap` is mode `0755`, not setuid.
+o compiler toolchain and no setuid build are needed.
 
-```text
-bwrap: setuid use of bubblewrap is not supported
-```
-
-The image therefore builds Bubblewrap from upstream tag `v0.11.2` with:
-
-```text
--Dsupport_setuid=true
-```
-
-and installs it as:
-
-```text
-root:root 4755 /usr/bin/bwrap
-```
-
-This is a deliberate, explicit version pin.  
-Upstream removed the `support_setuid` option in `v0.12.0`; current Bubblewrap releases no longer offer a setuid build.  
-`v0.11.2` is the last release with the option and includes the fix for CVE-2026-41163.
-
-Setuid mode is deprecated and security-sensitive.  
-If it ever fails, the alternatives are not equivalent:
-
-- non-setuid Bubblewrap requires unprivileged user namespaces, UID/GID mapping, mounts, and `pivot_root`; this failed in the tested nested environment;
-- disabling the CLI sandbox removes this defense-in-depth layer entirely.
-
-Because Docker is the outer boundary, this image chooses a working CLI sandbox over no sandbox.
+The binary is present so WorkBuddy can probe and select the backend.
+The namespace path itself is unavailable in this container, so WorkBuddy falls back to seccomp-only supervision.
+This is deliberate: the earlier attempt to build a setuid-capable Bubblewrap added privileges and complexity without making the nested sandbox reliable.
 
 
-### 4.6. Ambient capabilities are required for the session
-`start_session.sh` uses `setpriv` to switch to `user` while placing the Bubblewrap-required capabilities into the inheritable and ambient capability sets.  
-Ambient capabilities survive the later `execve` chain into `dbus-run-session`, `start_workbuddy.sh`, Electron, and the CLI sandbox.
+### 4.6. No capabilities are handed to the session
+`start_session.sh` uses `setpriv --reuid=user --regid=user --init-groups --inh-caps=-all --ambient-caps=-all`.
+Both the effective and ambient capability sets are empty.
 
-The setuid-capable Bubblewrap build expects this configuration.  
-Removing the ambient capability handoff while keeping this Bubblewrap mode will change the sandboxing behavior.
-
-Diagnostics printed by `start_workbuddy.sh` show the effective and ambient capability sets so that a broken handoff is visible at startup.
+WorkBuddy's seccomp-only fallback does not require ambient capabilities.
+This is the central improvement over the earlier privileged Bubblewrap design: the policy layer is retained without handing `CAP_SYS_ADMIN` and friends to the session.
 
 
-### 4.7. Bubblewrap requires `SYS_ADMIN`, `NET_ADMIN`, and `SYS_PTRACE`
-The capability handoff only works if all capabilities required by Bubblewrap are present in the container's capability bounding set.  
-Docker's default capability set does not include `CAP_SYS_ADMIN`, `CAP_NET_ADMIN`, or `CAP_SYS_PTRACE`.  
-Bubblewrap 0.11.2's privileged setup path requires all three, so the run scripts must pass:
-
-```text
---cap-add SYS_ADMIN
---cap-add NET_ADMIN
---cap-add SYS_PTRACE
-```
-
-to `docker run`.  
-Do not remove these flags when running the image manually.  
-`SYS_ADMIN` alone causes `bwrap: capset failed: Operation not permitted`.
-
-These flags are not the same as `--privileged`.
-the image does not use `--privileged` and does not mount the Docker socket.  
-Nevertheless, they grant powerful capabilities inside the container.  
-Under rootless Docker, those capabilities are scoped to the user namespace, which is why rootless Docker is preferred.
+### 4.7. No extra Docker capabilities are required
+The run scripts do not add `--cap-add SYS_ADMIN`, `--cap-add NET_ADMIN`, or `--cap-add SYS_PTRACE`.
+Adding them would grant unnecessary privileges without enabling the Bubblewrap namespace path, because the failure here is the missing user namespace, not the capability set.
 
 
-### 4.8. The setuid helper needs permissive container mounts
-The setuid Bubblewrap helper only works if the container is not launched with `no-new-privs` and the container root filesystem is not mounted `nosuid`.  
-The provided run scripts therefore do not add:
-
-```text
---security-opt no-new-privs=true
-```
-
-If you add that option, expect CLI sandbox failures.
+### 4.8. No setuid helper is used
+`/usr/bin/bwrap` is mode `0755`, not setuid.
+The CLI sandbox does not depend on setuid execution in this image, so there is no need for `nosuid` or `no-new-privs` exceptions.
 
 
 ### 4.9. Electron's own sandbox is weakened for GUI compatibility
@@ -310,54 +255,27 @@ The trade-off is acceptable only because Docker is intended to provide the outer
 Do not reuse this setting for a WorkBuddy installation directly on the host.
 
 
-### 4.10. The Chromium sandbox helper is made setuid root
-The installer changes `/opt/WorkBuddy/chrome-sandbox` to:
-
-```text
-root:root 4755
-```
-
-This setuid-root helper is required by some Chromium-based sandbox modes.  
-With rootless Docker, container root is normally mapped to an unprivileged host user, which reduces impact.  
-With rootful Docker, container root is literally host root.  
-Therefore, do not use this image under rootful Docker.
+### 4.10. The Chromium sandbox helper is not setuid root
+`install_workbuddy.sh` sets `/opt/WorkBuddy/chrome-sandbox` to `root:root 0755`, and the build verifier asserts that mode.  
+This avoids another setuid helper inside the container. Rootless Docker is still preferred, and rootful Docker remains discouraged.
 
 
-### 4.11. Build-time and post-build verification are different
+### 4.11. Build-time and post-build verification
 The Docker build verifies that:
 
-- Bubblewrap `v0.11.2` is built and installed;
-- `/usr/bin/bwrap` is mode `4755`;
-- all tools exist and report versions;
-- user-space tools work under `user`;
-- the session works in a capability-free `dbus-run-session` path with dummy environment variables.
+- `bubblewrap` is installed, `/usr/bin/bwrap` is not setuid, and `bwrap --version` works;
+- the sandbox environment variables and `WB_SANDBOX_BACKEND=bwrap` are forwarded;
+- the session has no effective or ambient capabilities;
+- a 6 GiB virtual address space can still be reserved, so the old 4 GiB `RLIMIT_AS` regression has not returned;
+- all tools exist, report versions, and work as `user`;
+- `app.asar` contains no forced sandbox-disable assignment and the CLI config reports `sandbox.enabled=false`.
 
-A normal `docker build` does not have the capabilities required by the privileged Bubblewrap setup.  
-Therefore, the full Bubblewrap runtime test and the real `start_session.sh` path are marked `STEP SKIP` during the build.
+The inner verifier is executed through the real capability-free `start_session.sh` path. It records sandbox helper processes and sockets as information rather than requiring them, because the WorkBuddy GUI is not running during that check.
 
-The GitHub Actions workflow follows the build with:
-
-```text
-docker run --rm \
-  --cap-add SYS_ADMIN \
-  --cap-add NET_ADMIN \
-  --cap-add SYS_PTRACE \
-  ...
-```
-
-and runs the same inner verifier through the real `start_session.sh`.  
-That post-build step is the authoritative test that the privileged CLI sandbox starts successfully.
+The GitHub Actions workflow repeats the same verification in a freshly started container and uploads the logs. ACP and background command execution remain informational skips.
 
 
-### 4.12. Build and verification tools remain in the image
-Building the setuid-capable Bubblewrap requires `build-essential`, `meson`, `ninja-build`, `pkg-config`, `libcap-dev`, and `git`.  
-These packages remain in the final image so that the build can be reproduced and the toolchain can be verified.
-
-This increases the image surface.  
-A future optimization could build Bubblewrap in a separate builder stage and copy only `/usr/bin/bwrap` into the final image, but the current image intentionally keeps the full toolchain so that version reporting and functional checks can cover it.
-
-
-### 4.13. Host networking is used for convenience
+### 4.12. Host networking is used for convenience
 The provided run scripts use `--network host`.  
 This avoids NAT and published-port problems for the GUI and local services, but it also places the container in the host network namespace: processes inside the container can reach host-local services such as `127.0.0.1:PORT`.
 

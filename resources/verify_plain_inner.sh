@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 
 # Inner user-space functional verification for workbuddy_plain.
-# The WorkBuddy CLI sandbox is disabled; Docker is the only sandbox.
+# The WorkBuddy CLI sandbox uses the bwrap backend; in this container
+# bwrap user namespaces are unavailable, so WorkBuddy degrades to seccomp-only.
 # Every test runs as user 'user'. No build arguments are required.
 set -o pipefail
 set -o errtrace
@@ -89,6 +90,7 @@ dump_environment() {
   echo "DBUS_SESSION_BUS_ADDRESS: ${DBUS_SESSION_BUS_ADDRESS:-<unset>}"
   echo "ENABLE_LINUX_SANDBOX_CLI: ${ENABLE_LINUX_SANDBOX_CLI:-<unset>}"
   echo "WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI: ${WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI:-<unset>}"
+  echo "WB_SANDBOX_BACKEND: ${WB_SANDBOX_BACKEND:-<unset>}"
   echo "ulimit -v: $(ulimit -v 2>&1)"
   grep -E '^Max address space:' /proc/self/limits 2>/dev/null || true
   grep -m1 '^Seccomp:' /proc/self/status 2>/dev/null || true
@@ -103,16 +105,20 @@ check_identity() {
   echo "OK: identity and session environment"
 }
 
-check_no_sandbox_environment() {
-  [ "${ENABLE_LINUX_SANDBOX_CLI:-}" = "0" ] || {
-    echo "FAIL: ENABLE_LINUX_SANDBOX_CLI is not 0"
+check_sandbox_environment() {
+  [ "${ENABLE_LINUX_SANDBOX_CLI:-}" = "1" ] || {
+    echo "FAIL: ENABLE_LINUX_SANDBOX_CLI is not 1"
     return 1
   }
-  [ "${WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI:-}" = "0" ] || {
-    echo "FAIL: WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI is not 0"
+  [ "${WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI:-}" = "1" ] || {
+    echo "FAIL: WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI is not 1"
     return 1
   }
-  echo "OK: both CLI sandbox disable variables are 0"
+  [ "${WB_SANDBOX_BACKEND:-}" = "bwrap" ] || {
+    echo "FAIL: WB_SANDBOX_BACKEND is not bwrap"
+    return 1
+  }
+  echo "OK: CLI sandbox enabled with bwrap backend probe"
 }
 
 check_no_capabilities() {
@@ -128,6 +134,16 @@ check_no_capabilities() {
     return 1
   fi
   echo "OK: effective and ambient capability sets are empty"
+}
+
+check_bwrap_backend() {
+  local path mode
+  path="$(command -v bwrap 2>/dev/null || true)"
+  [ -n "$path" ] || { echo "FAIL: bwrap is missing"; return 1; }
+  mode="$(stat -c '%a' "$path" 2>/dev/null || true)"
+  [ "$mode" != "4755" ] || { echo "FAIL: bwrap is setuid root"; return 1; }
+  bwrap --version 2>&1 | sed -n '1p'
+  echo "OK: bwrap backend probe available at $path, mode $mode"
 }
 
 check_writable_dirs() {
@@ -454,24 +470,27 @@ check_workbuddy_cli_config() {
   echo "OK: CLI config has sandbox disabled"
 }
 
-check_no_sandbox_processes() {
-  local f cmd
+observe_sandbox_processes() {
+  local f cmd found=0
   for f in /proc/[0-9]*/cmdline; do
     [ -r "$f" ] || continue
     cmd="$(tr '\0' ' ' < "$f" 2>/dev/null || true)"
     case "$cmd" in
       *sandbox-cli*|*sandbox-center*|*wb-bridge*|*bwrap*)
-        echo "FAIL: sandbox helper process is running: $cmd"
-        return 1
+        echo "INFO: sandbox helper process observed: $cmd"
+        found=1
         ;;
     esac
   done
 
   if find /tmp -maxdepth 1 \( -name 'wb-sandbox-*.sock' -o -name 'WorkBuddy_Manager_*.sock' \) -print 2>/dev/null | grep -q .; then
-    echo "FAIL: WorkBuddy sandbox socket found in /tmp"
-    return 1
+    echo "INFO: WorkBuddy sandbox socket observed in /tmp"
+    found=1
   fi
-  echo "OK: no sandbox helper process or socket"
+  if [ "$found" -eq 0 ]; then
+    echo "INFO: no sandbox helper process or socket observed in this verifier"
+  fi
+  echo "OK: sandbox process/socket state recorded"
 }
 
 check_local_mcp_protocol() {
@@ -614,17 +633,18 @@ log "===== Inner user-space verification ====="
 dump_environment | tee -a "$LOG_FILE"
 
 run_step "inner_environment" check_identity
-run_step "no_sandbox_environment" check_no_sandbox_environment
+run_step "sandbox_environment" check_sandbox_environment
 run_step "no_capabilities" check_no_capabilities
+run_step "bwrap_backend" check_bwrap_backend
 run_step "writable_user_paths" check_writable_dirs
 run_step "direct_command_execution" test_direct_command_execution
 run_step "app_asar_not_forcing_sandbox" check_app_asar_not_forcing_sandbox
 run_step "address_space_regression" test_address_space
 run_step "user_commands" check_commands \
-  bash env cat chmod chown stat install cp diff sed grep sort tee capsh timeout python3 \
+  bash env cat chmod chown stat install cp diff sed grep sort tee capsh timeout python3 bwrap \
   git curl wget jq rg tar xz gzip patch ssh node npm rsvg-convert firefox
 run_step "user_command_versions" check_versions \
-  python3 git curl wget jq rg tar xz gzip firefox node npm rsvg-convert
+  python3 bwrap git curl wget jq rg tar xz gzip firefox node npm rsvg-convert
 run_step "core_tools_functional" test_core_tools
 run_step "git_functional" test_git
 run_step "curl_wget_functional" test_curl_wget
@@ -638,7 +658,7 @@ run_step "desktop_commands" check_desktop_commands
 run_step "workbuddy_paths" check_workbuddy_paths
 run_step "workbuddy_cli_offline" check_workbuddy_cli_offline
 run_step "workbuddy_cli_config" check_workbuddy_cli_config
-run_step "no_sandbox_processes" check_no_sandbox_processes
+run_step "sandbox_process_observation" observe_sandbox_processes
 run_step "local_mcp_protocol" check_local_mcp_protocol
 if probe_acp; then
   log "STEP PASS: acp_control_plane"

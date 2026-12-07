@@ -2,7 +2,8 @@
 
 # Build-time verification orchestrator for workbuddy_plain.
 # Runs as root at the very end of the plain Dockerfile, after version dumps.
-# The WorkBuddy Linux CLI sandbox is disabled; Docker is the only sandbox.
+# The WorkBuddy Linux CLI sandbox uses the bwrap backend; in this container
+# bwrap user namespaces are unavailable, so WorkBuddy degrades to seccomp-only.
 set -o pipefail
 set -o errtrace
 set -o nounset
@@ -148,12 +149,12 @@ log "Version report: $VERSION_REPORT"
 
 run_step "static_commands" check_commands \
   bash env cat chmod chown stat install cp diff sed grep sort tee \
-  setpriv su dbus-daemon dbus-run-session capsh python3 \
+  setpriv su dbus-daemon dbus-run-session capsh bwrap python3 \
   git curl wget jq rg tar xz gzip patch ssh node npm \
   rsvg-convert firefox
 
 run_step "required_packages" check_packages \
-  python3 git curl wget jq ripgrep xz-utils patch openssh-client \
+  python3 bubblewrap git curl wget jq ripgrep xz-utils patch openssh-client \
   librsvg2-2 librsvg2-common librsvg2-bin dbus dbus-x11
 
 run_step "workbuddy_package" check_packages workbuddy
@@ -168,18 +169,22 @@ run_step "required_paths" check_paths \
 run_step "privilege_modes" check_modes \
   /opt/WorkBuddy/chrome-sandbox 755
 
-run_step "bubblewrap_not_privileged" bash -c '
-  if [ -e /usr/bin/bwrap ]; then
-    mode="$(stat -c "%a" /usr/bin/bwrap 2>/dev/null || true)"
-    echo "Bubblewrap binary present as an apt dependency, mode $mode"
-    [ "$mode" != "4755" ] || {
-      echo "FAIL: /usr/bin/bwrap is setuid root"
-      exit 1
-    }
-    echo "OK: /usr/bin/bwrap is not setuid root and is not used by this image"
-  else
-    echo "OK: /usr/bin/bwrap is not installed"
+run_step "bubblewrap_unprivileged_backend" bash -c '
+  if [ ! -e /usr/bin/bwrap ]; then
+    echo "FAIL: /usr/bin/bwrap is missing"
+    exit 1
   fi
+  mode="$(stat -c "%a" /usr/bin/bwrap 2>/dev/null || true)"
+  echo "Bubblewrap binary present as sandbox backend probe, mode $mode"
+  [ "$mode" != "4755" ] || {
+    echo "FAIL: /usr/bin/bwrap is setuid root"
+    exit 1
+  }
+  bwrap --version || {
+    echo "FAIL: bwrap --version"
+    exit 1
+  }
+  echo "OK: /usr/bin/bwrap is unprivileged and selectable as sandbox backend"
 '
 
 run_step "version_report" bash -c '

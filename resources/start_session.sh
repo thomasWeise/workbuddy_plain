@@ -34,12 +34,13 @@ for crashpad in "/home/user/.workbuddy/app/Crashpad" "/home/user/.workbuddy/app/
   chown -R user:user "$crashpad"
 done
 
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching session without capabilities and executing '$inner'."
+echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching capability-free session with bwrap sandbox backend probe and executing '$inner'."
 exec setpriv \
   --reuid=user --regid=user --init-groups \
   --inh-caps=-all --ambient-caps=-all \
-  env ENABLE_LINUX_SANDBOX_CLI=0 \
-      WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI=0 \
+  env ENABLE_LINUX_SANDBOX_CLI=1 \
+      WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI=1 \
+      WB_SANDBOX_BACKEND=bwrap \
       HOME=/home/user \
       USER=user \
       LOGNAME=user \
