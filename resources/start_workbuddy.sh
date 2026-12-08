@@ -64,6 +64,6 @@ else
 fi
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching WorkBuddy."
-"/opt/WorkBuddy/workbuddy" --disable-gpu --ozone-platform=x11 --disable-dev-shm-usage --disable-crash-reporter
+"/opt/WorkBuddy/workbuddy" --no-sandbox --disable-gpu --ozone-platform=x11 --disable-dev-shm-usage --disable-crash-reporter
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): WorkBuddy has terminated."
