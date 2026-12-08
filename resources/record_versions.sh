@@ -81,6 +81,42 @@ record_mode() {
   fi
 }
 
+record_pip_freeze() {
+  local pip="$1"
+  local line name version
+  if [ ! -x "$pip" ]; then
+    printf -- '- venv package listing, unavailable\n' >> "$TMP"
+    return 0
+  fi
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    case "$line" in
+      *==*)
+        name="${line%%==*}"
+        version="${line#*==}"
+        printf -- '- %s, %s\n' "$name" "$version" >> "$TMP"
+        ;;
+      *)
+        printf -- '- %s, raw requirement\n' "$line" >> "$TMP"
+        ;;
+    esac
+  done < <("$pip" freeze 2>/dev/null || true)
+}
+
+record_npm_globals() {
+  local raw entries
+  if raw="$(npm list -g --depth=0 --json 2>/dev/null)"; then
+    entries="$(printf '%s\n' "$raw" | jq -r '.dependencies // {} | to_entries[] | "- \(.key), \(.value.version // "unknown")"' 2>/dev/null || true)"
+  else
+    entries=""
+  fi
+  if [ -z "$entries" ]; then
+    printf -- '- npm global package, none\n' >> "$TMP"
+  else
+    printf '%s\n' "$entries" >> "$TMP"
+  fi
+}
+
 # ---------------------------------------------------------------------------
 # Functionality checks: presence of all critical tools
 # ---------------------------------------------------------------------------
@@ -110,16 +146,13 @@ for path in /opt/WorkBuddy/workbuddy /usr/local/bin/start_session.sh \
   fi
 done
 
+BWRAP_MODE="not installed"
 if [ -e /usr/bin/bwrap ]; then
-  mode="$(stat -c '%a' /usr/bin/bwrap 2>/dev/null || true)"
-  printf -- '- Bubblewrap backend probe, installed but namespace-inactive, mode %s, %s\n' \
-    "$mode" /usr/bin/bwrap >> "$TMP"
-  if [ "$mode" = "4755" ]; then
+  BWRAP_MODE="$(stat -c '%a' /usr/bin/bwrap 2>/dev/null || true)"
+  if [ "$BWRAP_MODE" = "4755" ]; then
     echo "... ERROR: /usr/bin/bwrap is setuid root." >&2
     exit 1
   fi
-else
-  printf -- '- Bubblewrap backend probe, not installed\n' >> "$TMP"
 fi
 
 if [ -e /opt/WorkBuddy/chrome-sandbox ] && \
@@ -165,16 +198,12 @@ if [ -x "$venv_pip" ]; then
 else
   printf -- '- WorkBuddy managed venv pip, not configured\n' >> "$TMP"
 fi
-subsection "Python venv packages (pip freeze)"
-printf '```\n' >> "$TMP"
-if [ -x "$venv_pip" ]; then
-  "$venv_pip" freeze >> "$TMP" 2>/dev/null || printf -- '<unavailable>\n' >> "$TMP"
-else
-  printf -- '<unavailable>\n' >> "$TMP"
-fi
-printf '```\n' >> "$TMP"
-record_cmd "Bubblewrap" yes bwrap --version
-record_dpkg "bubblewrap" "bubblewrap"
+
+# ---------------------------------------------------------------------------
+# Python virtual environment packages
+# ---------------------------------------------------------------------------
+section "Python Venv Packages"
+record_pip_freeze "$venv_pip"
 
 # ---------------------------------------------------------------------------
 # Network, text, and repository tools
@@ -207,10 +236,12 @@ else
 fi
 record_dpkg "nodejs" "nodejs"
 record_dpkg "npm" "npm"
-subsection "npm global packages"
-printf '```\n' >> "$TMP"
-npm list -g --depth=0 >> "$TMP" 2>/dev/null || printf -- '<unavailable>\n' >> "$TMP"
-printf '```\n' >> "$TMP"
+
+# ---------------------------------------------------------------------------
+# Node.js global packages
+# ---------------------------------------------------------------------------
+section "Node.js Global Packages"
+record_npm_globals
 
 # ---------------------------------------------------------------------------
 # Graphics
@@ -225,6 +256,9 @@ record_dpkg "librsvg2-bin" "librsvg2-bin"
 # WorkBuddy CLI sandbox
 # ---------------------------------------------------------------------------
 section "WorkBuddy CLI Sandbox"
+printf -- '- Bubblewrap backend probe, installed but namespace-inactive, mode %s, /usr/bin/bwrap\n' "$BWRAP_MODE" >> "$TMP"
+record_cmd "Bubblewrap" yes bwrap --version
+record_dpkg "bubblewrap" "bubblewrap"
 printf -- '- CLI sandbox backend, bwrap probe with seccomp-only fallback\n' >> "$TMP"
 printf -- '- WB_SANDBOX_BACKEND, %s\n' "${WB_SANDBOX_BACKEND:-<unset>}" >> "$TMP"
 printf -- '- ENABLE_LINUX_SANDBOX_CLI, %s\n' "${ENABLE_LINUX_SANDBOX_CLI:-<unset>}" >> "$TMP"

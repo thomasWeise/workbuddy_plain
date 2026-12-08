@@ -178,6 +178,23 @@ check_version_report() {
     log "  VERSION REPORT FAIL: $path is missing or empty"
     return 1
   }
+  local heading
+  for heading in \
+      "# System" \
+      "# Python Venv Packages" \
+      "# Network, Text, and Repository Tools" \
+      "# JavaScript" \
+      "# Node.js Global Packages" \
+      "# Graphics" \
+      "# WorkBuddy CLI Sandbox" \
+      "# WorkBuddy and Browser" \
+      "# Desktop Session and X11" \
+      "# Installed Debian Packages"; do
+    grep -Fqx -- "$heading" "$path" || {
+      log "  VERSION REPORT FAIL: missing section '$heading'"
+      return 1
+    }
+  done
   log "  VERSION REPORT OK: $path has $(wc -l < "$path") lines"
 }
 

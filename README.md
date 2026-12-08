@@ -20,7 +20,7 @@ Without the container, we would need to install many additional tools into our p
 With the container, the setup and maintenance should become easier.
 
 Additionally, the container does add a security boundary, especially for files and privileges.
-It is not a hardened sandbox, because we had to make several [concessions and modifications](#4-security-and-capability-notes) to make the GUI and tools work.
+It is not a hardened sandbox, because we had to make several [concessions and modifications](#5-security-and-capability-notes) to make the GUI and tools work.
 A native installation may retain stronger WorkBuddy-internal sandboxes, but it has no container filesystem boundary.
 This image trades that for a real but imperfect outer boundary.
 Treat it as defense in depth rather than as a replacement for careful host and account security.
@@ -28,19 +28,50 @@ This image is **only intended for use with [rootless Docker](https://thomasweise
 Usage with **rootful Docker environments is unsupported and strictly discouraged.**
 
 
-## 2. Run the Image
+## 2. Tools Provided by this Image
+Our image offers a selection of pre-installed tools.
+
+
+### 2.1. Programming Languages
+[Python&nbsp;3](https://thomasweise.github.io/programmingWithPython) is installed in version&nbsp;3.14, with a local virtual environment in `/home/user/venv`.
+As one of the most-used programming languages, Python offers a wide range of tools for creating programs.
+You can use [virtualenv](https://virtualenv.pypa.io) to create additional isolated environments,
+[pip](https://pypi.org/project/pip) install packages, and
+[setuptools](https://setuptools.pypa.io) and [wheel](https://wheel.readthedocs.io) to build installable packages,
+
+[Node.js](https://nodejs.org) (`node`, version&nbsp;24.19) and [npm](https://www.npmjs.com) (`npm`) are available as well.
+Use [JavaScript](https://developer.mozilla.org/en-US/docs/Web/JavaScript) with Node.js to run programs outside a browser, build command-line tools and services, execute project scripts, and install JavaScript packages from npm.
+This provides a working environment for general JavaScript and Node.js software development,
+including package management through project-local `node_modules` directories.
+Use the container's [Firefox](https://www.mozilla.org/firefox) browser if JavaScript must be tested in a browser context.
+
+
+### 2.2. Web
+The container's default browser is [Firefox](https://www.mozilla.org/firefox).
+Use [Git](https://git-scm.com) to clone repositories, manage source history, and inspect changes; the `mcp-server-git` server below exposes common Git operations to WorkBuddy.
+Use [curl](https://curl.se) for flexible HTTP/HTTPS requests and API calls, and [wget](https://www.gnu.org/software/wget) for straightforward recursive downloads and source archives.
+[OpenSSH](https://www.openssh.org) is installed to support secure connections.
+
+
+### 2.3. Command Line Tools
+For compressing and uncompressing files, we have `tar`, `xz`, and `gzip`.
+For comparing text files, we have `diffutils` and with `patch`, differences can be applied to files.
+SVG graphics support is provided by `librsvg`.
+
+
+## 3. Run the Image
 You can either run this image via the provided script or manually.
-Either way, after starting the container, you can log in as described in [Section&nbsp;3.1](#31-logging-in).
-After that, you can use WorkBuddy as discussed in [Section&nbsp;3.2](#32-using-workbuddy).
+Either way, after starting the container, you can log in as described in [Section&nbsp;4.1](#41-logging-in).
+After that, you can use WorkBuddy as discussed in [Section&nbsp;4.2](#42-using-workbuddy).
 
 **Connection Issues:**
 If your internet connection is unstable, it may take a few attempts to download the image.
 The image is not small.
 This download issue only occurs during the first launch of the image&nbsp;(or if you update it later on).
-If you experience connection issues, you can combine the [script-based execution](#21-run-it-via-provided-script) with our [`tryForever.sh`](https://thomasweise.github.io/posts/2026-03-09-repeating-until-success-linux) shell script.
+If you experience connection issues, you can combine the [script-based execution](#31-run-it-via-provided-script) with our [`tryForever.sh`](https://thomasweise.github.io/posts/2026-03-09-repeating-until-success-linux) shell script.
 
 
-### 2.1. Run it via provided script
+### 3.1. Run it via provided script
 Under Ubuntu Linux, you can run the container with the script [`workbuddy_plain_run.sh`](https://thomasweise.github.io/workbuddy_plain/workbuddy_plain_run.sh).
 If the container image is not yet downloaded to your machine, this script will automatically download it.
 This script will take three optional parameters:
@@ -63,9 +94,9 @@ This script will also create two named Docker volumes&nbsp;(`workbuddy_plain_con
 This should allow us in theory to migrate to new versions of the image without data loss.
 
 
-### 2.2. Run it by Hand from the Shell
+### 3.2. Run it by Hand from the Shell
 Alternatively, you can run the image by hand.
-**Unlike using the [script](#21-run-it-via-provided-script), this may not offer persistent storage of workspace/configuration data.**
+**Unlike using the [script](#31-run-it-via-provided-script), this may not offer persistent storage of workspace/configuration data.**
 This will also download the image if it is not downloaded yet.
 
 Notice that in order to run the image properly, you need to first set `xhost +local:` on your system.
@@ -78,9 +109,6 @@ xhost +local:
 docker run -it --rm \
   --name workbuddy_plain \
   --network host \
-  --cap-add SYS_ADMIN \
-  --cap-add NET_ADMIN \
-  --cap-add SYS_PTRACE \
   --shm-size=1g \
   -e DISPLAY=$DISPLAY \
   -v /tmp/.X11-unix:/tmp/.X11-unix \
@@ -96,10 +124,10 @@ If you move to another version of our images, that data will be lost.
 The scripts should be able to save the data.
 
 
-## 3. Usage
+## 4. Usage
 After you have started the container as described above, a WorkBuddy window will pop up.
 
-### 3.1. Logging In
+### 4.1. Logging In
 When you start the container, you first need to log in.
 For this, you should ideally have a [WeChat](https://www.wechat.com/en) account.
 
@@ -139,7 +167,7 @@ For this, you should ideally have a [WeChat](https://www.wechat.com/en) account.
 </figure>
 
 
-### 3.2. Using WorkBuddy
+### 4.2. Using WorkBuddy
 Now you can use WorkBuddy.
 
 <figure>
@@ -168,7 +196,7 @@ Now you can use WorkBuddy.
 </figure>
 
 
-## 4. Security and Capability Notes
+## 5. Security and Capability Notes
 This section is ordered by expected impact.
 Each subsection states what we do, the security implication, and the reason for the choice.
 
@@ -176,11 +204,11 @@ Overall, the image is moderately safer than a native WorkBuddy installation.
 It is much safer for filesystem access and accidental damage.
 It is not a strong boundary against network or GUI-level attacks.
 
-The strongest remaining issues are [host networking](#41-host-network-namespace-sharing-high), [X11 access](#42-x11-display-access-is-deliberately-broad-high), the disabled [Electron sandbox](#43-electrons-sandbox-is-disabled-for-container-use-high), and the degraded [CLI sandbox](#44-workbudbys-cli-sandbox-degrades-to-seccomp-only-supervision-high).
-The remaining settings and trade-offs are [no session capabilities](#45-no-linux-capabilities-are-handed-to-the-session-medium), [no memory cap](#46-no-address-space-or-memory-cap-is-imposed-medium), [root startup](#47-root-startup-and-profile-preparation-are-followed-by-privilege-dropping-medium), [shared directories](#48-shared-directories-and-persistent-volumes-are-permissive-medium), [shared language environments](#49-workbuddy-uses-system-runtimes-and-user-owned-language-environments-medium), [loopback proxy bypass](#410-loopback-traffic-bypasses-workbuddys-http-proxy-low), [runtime shims](#411-runtime-shims-and-broker-files-are-part-of-the-policy-layer-low), [centralized environment](#412-image-environment-variables-are-centralized-low), [verification](#413-build-time-and-post-build-verification-guard-regressions-low), [timezone and shared memory](#414-timezone-data-and-shared-memory-are-deliberately-minimal-informational), and [failed approaches](#415-failed-approaches-and-the-reasons-we-abandoned-them).
+The strongest remaining issues are [host networking](#51-host-network-namespace-sharing-high), [X11 access](#52-x11-display-access-is-deliberately-broad-high), the disabled [Electron sandbox](#53-electrons-sandbox-is-disabled-for-container-use-high), and the degraded [CLI sandbox](#54-workbudbys-cli-sandbox-degrades-to-seccomp-only-supervision-high).
+The remaining settings and trade-offs are [no session capabilities](#55-no-linux-capabilities-are-handed-to-the-session-medium), [no memory cap](#56-no-address-space-or-memory-cap-is-imposed-medium), [root startup](#57-root-startup-and-profile-preparation-are-followed-by-privilege-dropping-medium), [shared directories](#58-shared-directories-and-persistent-volumes-are-permissive-medium), [shared language environments](#59-workbuddy-uses-system-runtimes-and-user-owned-language-environments-medium), [loopback proxy bypass](#510-loopback-traffic-bypasses-workbuddys-http-proxy-low), [runtime shims](#511-runtime-shims-and-broker-files-are-part-of-the-policy-layer-low), [centralized environment](#512-image-environment-variables-are-centralized-low), [verification](#513-build-time-and-post-build-verification-guard-regressions-low), [timezone and shared memory](#514-timezone-data-and-shared-memory-are-deliberately-minimal-informational), [failed approaches](#515-failed-approaches-and-the-reasons-we-abandoned-them), and [known limitations](#516-known-tool-and-probe-limitations).
 
 
-### 4.1. Host network namespace sharing (high)
+### 5.1. Host network namespace sharing (high)
 *a) What we do.*
 The host run scripts pass `--network host` to `docker run`.
 The container therefore shares the host network namespace.
@@ -197,7 +225,7 @@ It is the only configuration that we have confirmed to start the window reliably
 Use this image only on a trusted single-user host.
 
 
-### 4.2. X11 display access is deliberately broad (high)
+### 5.2. X11 display access is deliberately broad (high)
 *a) What we do.*
 The host run scripts call `xhost +local:` before starting the container.
 They pass `DISPLAY` to the container and mount `/tmp/.X11-unix` into it.
@@ -215,7 +243,7 @@ A stricter alternative is to keep host access control enabled and share an Xauth
 The cookie must not be world-readable because any reader can access the display.
 
 
-### 4.3. Electron's sandbox is disabled for container use (high)
+### 5.3. Electron's sandbox is disabled for container use (high)
 *a) What we do.*
 `start_workbuddy.sh` launches WorkBuddy with `--no-sandbox`.
 `start_session.sh` also sets `GLYCIN_DISABLE_SANDBOX=i-know-the-risks`.
@@ -235,7 +263,7 @@ Docker remains the GUI boundary.
 These settings must not be copied into a host installation of WorkBuddy.
 
 
-### 4.4. WorkBuddy's CLI sandbox degrades to seccomp-only supervision (high)
+### 5.4. WorkBuddy's CLI sandbox degrades to seccomp-only supervision (high)
 *a) What we do.*
 The image sets `ENABLE_LINUX_SANDBOX_CLI=1`, `WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI=1`, and `WB_SANDBOX_BACKEND=bwrap`.
 `start_session.sh` forwards those values with image defaults.
@@ -256,7 +284,7 @@ Disabling the CLI sandbox entirely removed the policy layer.
 This design keeps the useful policy layer without privileged helpers.
 
 
-### 4.5. No Linux capabilities are handed to the session (medium)
+### 5.5. No Linux capabilities are handed to the session (medium)
 *a) What we do.*
 `start_session.sh` uses `setpriv --reuid=user --regid=user --init-groups --inh-caps=-all --ambient-caps=-all`.
 The run scripts do not add `SYS_ADMIN`, `NET_ADMIN`, or `SYS_PTRACE`.
@@ -275,7 +303,7 @@ The seccomp-only fallback does not require those capabilities.
 This is the central improvement over that earlier design.
 
 
-### 4.6. No address-space or memory cap is imposed (medium)
+### 5.6. No address-space or memory cap is imposed (medium)
 *a) What we do.*
 We do not set `RLIMIT_AS` and do not impose a cgroup memory limit.
 The image allows large virtual address reservations and large resident allocations.
@@ -292,7 +320,7 @@ Removing it fixed those failures.
 Six GiB allocations and MCP tool calls now pass.
 
 
-### 4.7. Root startup and profile preparation are followed by privilege dropping (medium)
+### 5.7. Root startup and profile preparation are followed by privilege dropping (medium)
 *a) What we do.*
 The container starts as root.
 `start_session.sh` starts D-Bus and creates WorkBuddy profile directories while still root.
@@ -311,7 +339,7 @@ A root-owned parent directory causes GUI startup to abort.
 Preparing the directories before dropping privileges avoids that failure.
 
 
-### 4.8. Shared directories and persistent volumes are permissive (medium)
+### 5.8. Shared directories and persistent volumes are permissive (medium)
 *a) What we do.*
 The run scripts mount a shared host directory into `/home/user/workbuddy-data`.
 They also mount named volumes for `.workbuddy` and `WorkBuddy`.
@@ -329,7 +357,7 @@ It avoids UID mismatches across rootful and rootless Docker.
 Prefer ownership or ACLs that grant access only to the intended host user and container UID.
 
 
-### 4.9. WorkBuddy uses system runtimes and user-owned language environments (medium)
+### 5.9. WorkBuddy uses system runtimes and user-owned language environments (medium)
 *a) What we do.*
 WorkBuddy's bundled Python and Node runtime trees are replaced by symlinks to synthetic roots.
 Those roots point to the apt-installed Python and Node.
@@ -351,7 +379,7 @@ Downstream images such as `workbuddy_cs` can install packages into the shared en
 Dynamic detection avoids pinning tool versions.
 
 
-### 4.10. Loopback traffic bypasses WorkBuddy's HTTP proxy (low)
+### 5.10. Loopback traffic bypasses WorkBuddy's HTTP proxy (low)
 *a) What we do.*
 The image sets `NO_PROXY` and `no_proxy` for `localhost`, `127.0.0.1`, and `::1`.
 `start_session.sh` forwards those values with defaults.
@@ -365,7 +393,7 @@ The self-test found that `curl` sent localhost requests through the proxy and re
 The loopback bypass avoids silent false success.
 
 
-### 4.11. Runtime shims and broker files are part of the policy layer (low)
+### 5.11. Runtime shims and broker files are part of the policy layer (low)
 *a) What we do.*
 WorkBuddy sets `BASH_ENV`, `PYTHONPATH`, and `NODE_OPTIONS` for runtime shims.
 `use_system_runtimes.sh` copies two missing broker files into the active shim directory.
@@ -382,7 +410,7 @@ Copying the missing broker files restores the intended vendor behavior.
 Creating the PATH directories removes dead entries.
 
 
-### 4.12. Image environment variables are centralized (low)
+### 5.12. Image environment variables are centralized (low)
 *a) What we do.*
 All image `ENV` declarations are at the top of the Dockerfile.
 `start_session.sh` uses `${VAR:-default}` for image-provided variables.
@@ -400,7 +428,7 @@ Defaults keep the script usable when a value is missing.
 Runtime detection avoids pinning package-versioned paths.
 
 
-### 4.13. Build-time and post-build verification guard regressions (low)
+### 5.13. Build-time and post-build verification guard regressions (low)
 *a) What we do.*
 The Docker build verifies commands, packages, paths, modes, capabilities, environment markers, runtime aliases, venv tooling, npm prefix, and version reporting.
 The GitHub Actions workflow repeats verification in a fresh container.
@@ -415,7 +443,7 @@ The checks catch broken launch flags, wrong file modes, missing capabilities, an
 They make build failures explicit instead of producing a broken image.
 
 
-### 4.14. Timezone data and shared memory are deliberately minimal (informational)
+### 5.14. Timezone data and shared memory are deliberately minimal (informational)
 *a) What we do.*
 The run scripts mount `/etc/localtime` and `/etc/timezone` read-only.
 They set `--shm-size=1g`.
@@ -429,7 +457,7 @@ Read-only mounts provide correct timestamps without host write access.
 A larger shared memory segment avoids GUI and browser stability problems.
 
 
-### 4.15. Failed approaches and the reasons we abandoned them
+### 5.15. Failed approaches and the reasons we abandoned them
 We tried to make Bubblewrap work with setuid support.
 We built a special Bubblewrap version with `-Dsupport_setuid=true`.
 We installed it as `root:root 4755`.
@@ -478,10 +506,34 @@ We replaced them with dynamic detection and `${VAR:-default}` fallbacks.
 Verifier scripts keep hard-coded expectations only where they are intentional regression guards.
 
 
-## 5. License
+### 5.16. Known tool and probe limitations
+*a) What we do.*
+We keep `wget`, `curl`, the sandbox CLI, and the MCP test patterns with their upstream behavior.
+We use shorter client deadlines and progress logging for MCP probes.
+We document limitations instead of changing vendor tools.
+
+*b) Security implication.*
+These limitations do not weaken the container boundary.
+They can produce confusing failures if they are mistaken for image defects.
+
+*c) Why we do it and what the advantages are.*
+`wget` does not support `file://` URLs in this build.
+Use HTTP URLs with `wget` and `file://` URLs with `curl`.
+The shell tool blocked a direct `sandbox-cli --help` probe with `SIGTERM` and without a retryable resource.
+WorkBuddy itself starts `sandbox-cli` internally with an IPC configuration.
+This does not affect installed MCP servers.
+The audit's Python and Node stdio MCP servers completed their full protocol checks.
+Direct `sandbox-cli` invocation is an unsupported debugging path in this setup.
+Use log-based sandbox tracing instead.
+The first Node MCP client run once hit a 120000 ms tool timeout.
+An immediate rerun with shorter deadlines and progress logging succeeded.
+These observations are compatibility notes rather than functional failures.
+
+
+## 6. License
 Copyright (C) 2026 [Thomas Weise](https://thomasweise.github.io) (汤卫思教授)
 
-Dr. [Thomas Weise](https://thomasweise.github.io) (see [Contact](#6-contact)) holds the copyright of these scripts.
+Dr. [Thomas Weise](https://thomasweise.github.io) (see [Contact](#7-contact)) holds the copyright of these scripts.
 The scripts are provided to the public as open source software under the [GNU GENERAL PUBLIC LICENSE, Version 3, 29 June 2007](https://thomasweise.github.io/moptipy/LICENSE.html).
 
 **This license only applies to the scripts in this package.
@@ -498,7 +550,7 @@ If not, see <https://www.gnu.org/licenses/>.
 **This project is not affiliated with or supported by Tencent or WorkBuddy. Unofficial Docker image; not endorsed or supported by Tencent or WorkBuddy.**
 
 
-## 6. Contact
+## 7. Contact
 If you have any questions or suggestions, please contact
 Prof. Dr. [Thomas Weise](https://thomasweise.github.io) (汤卫思教授) of the
 School of Artificial Intelligence and Big Data ([人工智能与大数据学院](http://www.hfuu.edu.cn/aibd)) at
