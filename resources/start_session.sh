@@ -27,12 +27,17 @@ rm -f /run/dbus/pid
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching dbus-daemon."
 dbus-daemon --system --fork
 
-for crashpad in "/home/user/.workbuddy/app/Crashpad" "/home/user/.workbuddy/app/Crashpad/attachments"; do
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Making sure that '$crashpad' exists and is writable."
-  mkdir -p "$crashpad"
-  chmod -R 777 "$crashpad"
-  chown -R user:user "$crashpad"
+# Each directory must be created and chowned separately: mkdir -p would also
+# create the parent directories as root, leaving /home/user/.workbuddy/app
+# unwritable for 'user' (WorkBuddy needs it for SingletonLock).
+for dir in "/home/user/.workbuddy" "/home/user/.workbuddy/app" \
+           "/home/user/.workbuddy/app/Crashpad" \
+           "/home/user/.workbuddy/app/Crashpad/attachments"; do
+  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Making sure that '$dir' exists and is owned by user."
+  mkdir -p "$dir"
+  chown user:user "$dir"
 done
+chmod -R 777 "/home/user/.workbuddy/app/Crashpad"
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching capability-free session with bwrap sandbox backend probe and executing '$inner'."
 exec setpriv \

@@ -145,7 +145,7 @@ check_bwrap_backend() {
 
 check_writable_dirs() {
   local dir testfile
-  for dir in "$HOME" "$XDG_RUNTIME_DIR" "$HOME/.workbuddy" "$WORK"; do
+  for dir in "$HOME" "$XDG_RUNTIME_DIR" "$HOME/.workbuddy" "$HOME/.workbuddy/app" "$WORK"; do
     [ -d "$dir" ] || { echo "FAIL: directory missing: $dir"; return 1; }
     testfile="$dir/.verify_plain_write_test.$$"
     : > "$testfile" || { echo "FAIL: cannot write in $dir"; return 1; }

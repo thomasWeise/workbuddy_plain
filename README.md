@@ -298,9 +298,12 @@ Prefer ownership or ACLs that grant access only to the host user and the contain
 The persistent Docker volumes for `~/.workbuddy` and `~/WorkBuddy` contain session data, configuration, and possibly credentials, so treat them as sensitive.
 
 
-### 4.15. Crashpad directories are made world-writable inside the container
-`start_session.sh` creates the WorkBuddy Crashpad directories and applies `chmod -R 777` to them so that the GUI process can write crash reports regardless of setup details.  
-This is permissible inside the container, but it is another reason not to expose the container's internal state to untrusted local users.  
+### 4.15. WorkBuddy profile directories are prepared before dropping privileges
+`start_session.sh` creates `/home/user/.workbuddy`, `/home/user/.workbuddy/app`, and the Crashpad directories while still running as root, and chowns each one to `user`.  
+This matters because WorkBuddy creates `SingletonLock` directly in `.workbuddy/app`.
+If that parent directory were left root-owned, GUI startup would abort with `Failed to create .../SingletonLock: Permission denied`.  
+The Crashpad directories additionally receive `chmod -R 777` so that the GUI process can write crash reports regardless of setup details.
+This is permissible inside the container, but it is another reason not to expose the container's internal state to untrusted local users.
 If the configuration volume is shared with the host, these directories are part of persistent state and should be considered sensitive.
 
 
