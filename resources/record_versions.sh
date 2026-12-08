@@ -159,12 +159,20 @@ if [ -x "$managed_python" ]; then
 else
   printf -- '- WorkBuddy managed Python, not configured\n' >> "$TMP"
 fi
-venv_pip="/home/user/venv/bin/pip"
+venv_pip="${VIRTUAL_ENV:-/home/user/venv}/bin/pip"
 if [ -x "$venv_pip" ]; then
   record_cmd "WorkBuddy managed venv pip" yes "$venv_pip" --version
 else
   printf -- '- WorkBuddy managed venv pip, not configured\n' >> "$TMP"
 fi
+subsection "Python venv packages (pip freeze)"
+printf '```\n' >> "$TMP"
+if [ -x "$venv_pip" ]; then
+  "$venv_pip" freeze >> "$TMP" 2>/dev/null || printf -- '<unavailable>\n' >> "$TMP"
+else
+  printf -- '<unavailable>\n' >> "$TMP"
+fi
+printf '```\n' >> "$TMP"
 record_cmd "Bubblewrap" yes bwrap --version
 record_dpkg "bubblewrap" "bubblewrap"
 
@@ -199,6 +207,10 @@ else
 fi
 record_dpkg "nodejs" "nodejs"
 record_dpkg "npm" "npm"
+subsection "npm global packages"
+printf '```\n' >> "$TMP"
+npm list -g --depth=0 >> "$TMP" 2>/dev/null || printf -- '<unavailable>\n' >> "$TMP"
+printf '```\n' >> "$TMP"
 
 # ---------------------------------------------------------------------------
 # Graphics

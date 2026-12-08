@@ -6,7 +6,9 @@
 This is a plain [Docker](https://www.docker.com) image of the [WorkBuddy](https://www.workbuddy.cn) agent based on [Ubuntu](https://ubuntu.com) [Linux](https://thomasweise.github.io/tags/linux).
 You can find the image at [`ghcr.io/thomasweise/workbuddy_plain`](https://github.com/thomasWeise/workbuddy_plain/pkgs/container/workbuddy_plain).
 More is explained in this [blog post](https://thomasweise.github.io/posts/2026-11-30-workbuddy-docker-containers).
-**This project is not affiliated with or supported by Tencent or WorkBuddy. Unofficial Docker image; not endorsed or supported by Tencent or WorkBuddy.**
+**This project is not affiliated with or supported by Tencent or WorkBuddy.
+This is an unofficial Docker image.
+It is not endorsed or supported by Tencent or WorkBuddy.**
 
 WorkBuddy normally runs in a Chrome Sandbox.
 However, here we put it *additionally* into a Docker container.
@@ -311,16 +313,28 @@ If the configuration volume is shared with the host, these directories are part 
 
 ### 4.16. WorkBuddy uses the system Python and Node runtimes
 The WorkBuddy deb bundles its own Python and Node runtimes under `/opt/WorkBuddy/resources/runtime`, adding roughly 596 MB to the image. 
-`use_system_runtimes.sh` replaces those two runtime roots with symlinks to small synthetic roots whose `bin`, `lib`, `include`, and `share` directories point at the apt-installed system runtimes. 
-It is idempotent and runs both at build time and from `start_session.sh` on every container start. This matters because a persisted config volume otherwise keeps stale version labels and WorkBuddy injects outdated PATH entries. 
+`use_system_runtimes.sh` replaces those two runtime roots with symlinks to small synthetic roots whose `bin`, `lib`, `include`, and `share` directories point at the apt-installed system runtimes.
+It is idempotent and runs both at build time and from `start_session.sh` on every container start.
+This matters because a persisted config volume otherwise keeps stale version labels and WorkBuddy injects outdated PATH entries.
+Besides reducing the image size, this has the advantage that WorkBuddy's view on Python and JavaScript are identical to what the host system has.
+Things that WorkBuddy installs, if it would do so, become available to the whole system and everything that we install becomes available to WorkBuddy.
+
 The image installs `python3-pip`, `python3-venv`, and `python-is-python3`, so `/home/user/venv` has `python`, `python3`, `pip`, and `ensurepip`. 
-`ENV PATH="/home/user/venv/bin:${PATH}"` and `ENV VIRTUAL_ENV="/home/user/venv"` activate it for every container process. 
+Optional packages `numpy` and `requests` are installed into that venv at build time. 
+`ENV PATH="/home/user/venv/bin:/home/user/nodeenv/bin:${PATH}"` and `ENV VIRTUAL_ENV="/home/user/venv"` activate it for every container process. 
 WorkBuddy's managed default venv path, `~/.workbuddy/binaries/python/envs/default`, is a symlink to `/home/user/venv`. 
-This lets downstream images such as `workbuddy_cs` install their Python packages into the same environment. 
+This lets downstream images such as `workbuddy_cs` install their Python packages into the same environment.
+It also makes all installed packages directly available to WorkBuddy as-is.
+
+Node has no virtual-environment mechanism. Its equivalent here is a user-owned npm global prefix: `/home/user/nodeenv`, exposed through `NPM_CONFIG_PREFIX`, `NODE_PATH`, and the PATH entry above. 
+`npm install -g` therefore writes as `user`, not root, and those packages are visible to Node programs.
+
 The missing `cli-connector-packages/bin` and `external-packages/pdf-cli` PATH directories are created as well. 
 Two broker shim files missing from WorkBuddy's active shim directory are copied from its bundled agent-harness copy. 
 The managed version aliases are not pinned to a fixed version: they follow whatever apt installed. 
-The verifier records and checks both versions, the default venv, the PATH directories, and the broker shim files on every build.
+WorkBuddy still advertises its internally compiled version labels in PATH; both labels resolve to the system runtimes, so this is only a naming mismatch.
+`NO_PROXY` is set for loopback so `curl` does not send localhost requests to WorkBuddy's HTTP proxy.
+The verifier records and checks both versions, the default venv, the npm prefix, the PATH directories, the broker shim files, and `pip freeze` / `npm list -g` on every build.
 
 
 ## 5. License

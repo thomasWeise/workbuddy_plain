@@ -21,6 +21,13 @@ echo "$(date +'%0Y-%0m-%0d %0R:%0S'): User ID for user 'user' is $USER_ID, now s
 export XDG_RUNTIME_DIR=/run/user/$USER_ID
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Set XDG_RUNTIME_DIR to $XDG_RUNTIME_DIR."
 
+# Do not pin the gdk-pixbuf loader directory to a package-versioned path.
+GDK_PIXBUF_MODULEDIR="$(find /usr/lib -type d -path '*/gdk-pixbuf-2.0/*/loaders' -print 2>/dev/null | sed -n '1p')"
+if [ -n "$GDK_PIXBUF_MODULEDIR" ]; then
+  export GDK_PIXBUF_MODULEDIR
+  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Detected GDK Pixbuf loaders at $GDK_PIXBUF_MODULEDIR."
+fi
+
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Making sure that the dbus-daemon can be started."
 rm -f /run/dbus/pid
 
@@ -43,18 +50,24 @@ echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching capability-free session with bwr
 exec setpriv \
   --reuid=user --regid=user --init-groups \
   --inh-caps=-all --ambient-caps=-all \
-  env ENABLE_LINUX_SANDBOX_CLI=1 \
-      WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI=1 \
-      WB_SANDBOX_BACKEND=bwrap \
+  env ENABLE_LINUX_SANDBOX_CLI="${ENABLE_LINUX_SANDBOX_CLI:-1}" \
+      WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI="${WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI:-1}" \
+      WB_SANDBOX_BACKEND="${WB_SANDBOX_BACKEND:-bwrap}" \
       HOME=/home/user \
       USER=user \
       LOGNAME=user \
       SHELL=/bin/bash \
       XDG_RUNTIME_DIR="/run/user/$USER_ID" \
-      GLYCIN_DISABLE_SANDBOX=i-know-the-risks \
-      LIBGL_ALWAYS_SOFTWARE=1 \
-      GALLIUM_DRIVER=llvmpipe \
-      MESA_LOADER_DRIVER_OVERRIDE=swrast \
+      GDK_PIXBUF_MODULEDIR="${GDK_PIXBUF_MODULEDIR:-}" \
+      VIRTUAL_ENV="${VIRTUAL_ENV:-/home/user/venv}" \
+      NPM_CONFIG_PREFIX="${NPM_CONFIG_PREFIX:-/home/user/nodeenv}" \
+      NODE_PATH="${NODE_PATH:-/home/user/nodeenv/lib/node_modules}" \
+      NO_PROXY="${NO_PROXY:-localhost,127.0.0.1,::1}" \
+      no_proxy="${no_proxy:-localhost,127.0.0.1,::1}" \
+      GLYCIN_DISABLE_SANDBOX="${GLYCIN_DISABLE_SANDBOX:-i-know-the-risks}" \
+      LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}" \
+      GALLIUM_DRIVER="${GALLIUM_DRIVER:-llvmpipe}" \
+      MESA_LOADER_DRIVER_OVERRIDE="${MESA_LOADER_DRIVER_OVERRIDE:-swrast}" \
       dbus-run-session -- "$inner"
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Session has terminated."

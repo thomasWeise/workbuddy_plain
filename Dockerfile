@@ -4,17 +4,42 @@ FROM ubuntu:26.10
 # The github proxy we are going to use.
 ARG GITHUB_PROXY="https://ghproxy.net/"
 
-# Set locale to C.UTF-8
+# All image-level environment settings are declared here so that every build
+# step and the final container see the same values.
+# Scripts use ${VAR:-default} only to remain usable if a value is missing.
+
+# Set the locales.
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
 
 # Let WorkBuddy select the Bubblewrap backend for its Linux CLI sandbox.
-# Bubblewrap stays unprivileged; in this container its user-namespace probe
-# fails and WorkBuddy falls back to its seccomp-only supervisor.
+# Bubblewrap stays unprivileged.
+# In this container its user-namespace probe fails and WorkBuddy falls back
+# to its seccomp-only supervisor.
 ENV ENABLE_LINUX_SANDBOX_CLI=1
 ENV WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI=1
 ENV WB_SANDBOX_BACKEND=bwrap
 
+# Shared Python venv and npm global environment.
+# These paths may not exist yet during early build steps; that is harmless
+# because /usr/bin remains in PATH.
+ENV VIRTUAL_ENV="/home/user/venv"
+ENV NPM_CONFIG_PREFIX="/home/user/nodeenv"
+ENV PATH="${VIRTUAL_ENV}/bin:${NPM_CONFIG_PREFIX}/bin:${PATH}"
+ENV NODE_PATH="${NPM_CONFIG_PREFIX}/lib/node_modules"
+ENV NO_PROXY="localhost,127.0.0.1,::1"
+ENV no_proxy="localhost,127.0.0.1,::1"
+
+# GUI and software rendering.
+ENV DISPLAY=:0
+ENV GDK_BACKEND=x11
+ENV XDG_SESSION_TYPE=x11
+ENV XDG_CURRENT_DESKTOP=GNOME
+ENV LIBGL_ALWAYS_SOFTWARE=1
+ENV GALLIUM_DRIVER=llvmpipe
+ENV MESA_LOADER_DRIVER_OVERRIDE=swrast
+
+# Here we copy the container-internal launcher scripts.
 COPY resources/start_workbuddy.sh /usr/local/bin/start_workbuddy.sh
 COPY resources/start_session.sh /usr/local/bin/start_session.sh
 COPY resources/use_system_runtimes.sh /usr/local/bin/use_system_runtimes.sh
@@ -91,10 +116,10 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
         npm \
         openssh-client \
         patch \
+        python-is-python3 \
         python3 \
         python3-pip \
         python3-venv \
-        python-is-python3 \
         ripgrep \
         shared-mime-info \
         wget \
@@ -119,6 +144,10 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     useradd -m -s /bin/bash user &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Redirecting WorkBuddy's managed runtimes to the system versions." &&\
     /bin/bash /tmp/use_system_runtimes.sh &&\
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Creating the user-owned npm global environment." &&\
+    install -d -o user -g user -m 0755 "${NPM_CONFIG_PREFIX}/bin" "${NPM_CONFIG_PREFIX}/lib/node_modules" &&\
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Installing optional Python packages into ${VIRTUAL_ENV}." &&\
+    su user -c "${VIRTUAL_ENV}/bin/pip install numpy requests" &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Invoking dbus installer." &&\
     /bin/bash /tmp/install_dbus.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Making start scripts executable." &&\
@@ -133,20 +162,6 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Verifying the built plain image." &&\
     /bin/bash /tmp/verify_plain_build.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): All is done, we built the image workbuddy_plain."
-
-# Use the shared Python virtual environment by default. Downstream images such
-# as workbuddy_plain's derivates can install packages into it.
-ENV PATH="/home/user/venv/bin:${PATH}"
-ENV VIRTUAL_ENV="/home/user/venv"
-
-# This is needed so that we can share the display and actually start the GUI.
-ENV DISPLAY=:0
-ENV GDK_BACKEND=x11
-ENV XDG_SESSION_TYPE=x11
-ENV XDG_CURRENT_DESKTOP=GNOME
-ENV LIBGL_ALWAYS_SOFTWARE=1
-ENV GALLIUM_DRIVER=llvmpipe
-ENV MESA_LOADER_DRIVER_OVERRIDE=swrast
 
 
 CMD [ "/usr/local/bin/start_session.sh" ]

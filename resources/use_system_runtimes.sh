@@ -68,11 +68,11 @@ for entry in "python:$PYTHON_VERSION" "node:$NODE_VERSION"; do
 done
 
 # WorkBuddy expects a managed default venv with python, python3, and pip.
-# Keep the real environment at /home/user/venv so downstream images can add
+# Keep the real environment at $VIRTUAL_ENV so downstream images can add
 # packages there, and make WorkBuddy's managed path a symlink to it.
-VENV="/home/user/venv"
+VENV="${VIRTUAL_ENV:-/home/user/venv}"
 if [ ! -x "$VENV/bin/python3" ] || ! "$VENV/bin/python3" -c 'import pip' >/dev/null 2>&1; then
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Creating /home/user/venv."
+  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Creating $VENV."
   rm -rf "$VENV"
   python3 -m venv "$VENV"
 fi
