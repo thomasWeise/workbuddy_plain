@@ -2,6 +2,39 @@
 
 # A plain WorkBuddy Docker image.
 
+## Table of Contents
+- [1. Introduction](#1-introduction)
+- [2. Tools Provided by this Image](#2-tools-provided-by-this-image)
+  - [2.1. Programming Languages](#21-programming-languages)
+  - [2.2. Web](#22-web)
+  - [2.3. Command Line Tools](#23-command-line-tools)
+- [3. Run the Image](#3-run-the-image)
+  - [3.1. Run it via provided script](#31-run-it-via-provided-script)
+  - [3.2. Run it by Hand from the Shell](#32-run-it-by-hand-from-the-shell)
+- [4. Usage](#4-usage)
+  - [4.1. Logging In](#41-logging-in)
+  - [4.2. Using WorkBuddy](#42-using-workbuddy)
+- [5. Security and Capability Notes](#5-security-and-capability-notes)
+  - [5.1. Host network namespace sharing (high)](#51-host-network-namespace-sharing-high)
+  - [5.2. X11 display access is deliberately broad (high)](#52-x11-display-access-is-deliberately-broad-high)
+  - [5.3. Electron's sandbox is disabled for container use (high)](#53-electrons-sandbox-is-disabled-for-container-use-high)
+  - [5.4. WorkBuddy's CLI sandbox degrades to seccomp-only supervision (high)](#54-workbuddys-cli-sandbox-degrades-to-seccomp-only-supervision-high)
+  - [5.5. No Linux capabilities are handed to the session (medium)](#55-no-linux-capabilities-are-handed-to-the-session-medium)
+  - [5.6. No address-space or memory cap is imposed (medium)](#56-no-address-space-or-memory-cap-is-imposed-medium)
+  - [5.7. Root startup and profile preparation are followed by privilege dropping (medium)](#57-root-startup-and-profile-preparation-are-followed-by-privilege-dropping-medium)
+  - [5.8. Shared directories and persistent volumes are permissive (medium)](#58-shared-directories-and-persistent-volumes-are-permissive-medium)
+  - [5.9. WorkBuddy uses system runtimes and user-owned language environments (medium)](#59-workbuddy-uses-system-runtimes-and-user-owned-language-environments-medium)
+  - [5.10. Loopback traffic bypasses WorkBuddy's HTTP proxy (low)](#510-loopback-traffic-bypasses-workbuddys-http-proxy-low)
+  - [5.11. Runtime shims and broker files are part of the policy layer (low)](#511-runtime-shims-and-broker-files-are-part-of-the-policy-layer-low)
+  - [5.12. Image environment variables are centralized (low)](#512-image-environment-variables-are-centralized-low)
+  - [5.13. Build-time and post-build verification guard regressions (low)](#513-build-time-and-post-build-verification-guard-regressions-low)
+  - [5.14. Timezone data and shared memory are deliberately minimal (informational)](#514-timezone-data-and-shared-memory-are-deliberately-minimal-informational)
+  - [5.15. Failed approaches and the reasons we abandoned them](#515-failed-approaches-and-the-reasons-we-abandoned-them)
+  - [5.16. Known tool and probe limitations](#516-known-tool-and-probe-limitations)
+- [6. License](#6-license)
+- [7. Contact](#7-contact)
+
+
 ## 1. Introduction
 This is a plain [Docker](https://www.docker.com) image of the [WorkBuddy](https://www.workbuddy.cn) agent based on [Ubuntu](https://ubuntu.com) [Linux](https://thomasweise.github.io/tags/linux).
 You can find the image at [`ghcr.io/thomasweise/workbuddy_plain`](https://github.com/thomasWeise/workbuddy_plain/pkgs/container/workbuddy_plain).
