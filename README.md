@@ -19,10 +19,12 @@ For example, in [`workbuddy_cs`](https://thomasweise.github.io/workbuddy_cs), we
 Without the container, we would need to install many additional tools into our productive system.
 With the container, the setup and maintenance should become easier.
 
-One might think that putting WorkBuddy into the Docker container would also improve security.
-However, this is not really the case:
-We had to make too many [concessions and modifications](#4-security-and-capability-notes) to get it to work.
-This image is **ony intended for use with [rootless Docker](https://thomasweise.github.io/posts/2026-11-17-installing-rootless-docker-on-ubuntu-in-china)** installations.
+Additionally, the container does add a security boundary, especially for files and privileges.
+It is not a hardened sandbox, because we had to make several [concessions and modifications](#4-security-and-capability-notes) to make the GUI and tools work.
+A native installation may retain stronger WorkBuddy-internal sandboxes, but it has no container filesystem boundary.
+This image trades that for a real but imperfect outer boundary.
+Treat it as defense in depth rather than as a replacement for careful host and account security.
+This image is **only intended for use with [rootless Docker](https://thomasweise.github.io/posts/2026-11-17-installing-rootless-docker-on-ubuntu-in-china)** installations.
 Usage with **rootful Docker environments is unsupported and strictly discouraged.**
 
 
@@ -167,174 +169,313 @@ Now you can use WorkBuddy.
 
 
 ## 4. Security and Capability Notes
-This image keeps WorkBuddy's Linux CLI sandbox enabled, but selects the Bubblewrap backend in an environment where Bubblewrap user namespaces are unavailable.
-WorkBuddy therefore degrades to its seccomp-only supervisor.
-Docker remains the real outer boundary.
+This section is ordered by expected impact.
+Each subsection states what we do, the security implication, and the reason for the choice.
+
+Overall, the image is moderately safer than a native WorkBuddy installation.
+It is much safer for filesystem access and accidental damage.
+It is not a strong boundary against network or GUI-level attacks.
+
+The strongest remaining issues are [host networking](#41-host-network-namespace-sharing-high), [X11 access](#42-x11-display-access-is-deliberately-broad-high), the disabled [Electron sandbox](#43-electrons-sandbox-is-disabled-for-container-use-high), and the degraded [CLI sandbox](#44-workbudbys-cli-sandbox-degrades-to-seccomp-only-supervision-high).
+The remaining settings and trade-offs are [no session capabilities](#45-no-linux-capabilities-are-handed-to-the-session-medium), [no memory cap](#46-no-address-space-or-memory-cap-is-imposed-medium), [root startup](#47-root-startup-and-profile-preparation-are-followed-by-privilege-dropping-medium), [shared directories](#48-shared-directories-and-persistent-volumes-are-permissive-medium), [shared language environments](#49-workbuddy-uses-system-runtimes-and-user-owned-language-environments-medium), [loopback proxy bypass](#410-loopback-traffic-bypasses-workbuddys-http-proxy-low), [runtime shims](#411-runtime-shims-and-broker-files-are-part-of-the-policy-layer-low), [centralized environment](#412-image-environment-variables-are-centralized-low), [verification](#413-build-time-and-post-build-verification-guard-regressions-low), [timezone and shared memory](#414-timezone-data-and-shared-memory-are-deliberately-minimal-informational), and [failed approaches](#415-failed-approaches-and-the-reasons-we-abandoned-them).
 
 
-### 4.1. The container is the outer security boundary
-The image starts as `root`, installs software, prepares runtime directories, starts D-Bus, and then launches WorkBuddy as the unprivileged account `user`.  
-No inheritable or ambient capabilities are handed to that session.
+### 4.1. Host network namespace sharing (high)
+*a) What we do.*
+The host run scripts pass `--network host` to `docker run`.
+The container therefore shares the host network namespace.
+We keep this as the default and treat bridge networking as an experiment.
 
-Therefore:
+*b) Security implication.*
+Processes inside the container can reach host-local services such as `127.0.0.1:PORT`.
+A compromise inside the container is closer to the host network than it would be behind Docker NAT.
+The bridge-network test failed with a missing X server, so removing this flag currently breaks the GUI.
 
-- Docker, preferably rootless Docker, is the main isolation boundary;
-- the CLI sandbox adds approval rules, denied paths, banned-program checks, and pre-write backups, but it does not provide mount-namespace isolation here;
-- do not treat the `user` account inside the container as a strong boundary against processes already inside the container;
-- do not expose the Docker socket;
-- do not run this image on a trusted multi-user host where arbitrary local users should be isolated from the container's resources;
-- do not reuse these launch settings for a host installation of WorkBuddy.
-
-The degraded sandbox is defense-in-depth.  
-It restricts WorkBuddy subprocesses through a seccomp notify supervisor, but it does not replace Docker.
+*c) Why we do it and what the advantages are.*
+Host networking avoids NAT and published-port problems for the GUI and local services.
+It is the only configuration that we have confirmed to start the window reliably.
+Use this image only on a trusted single-user host.
 
 
-### 4.2. X11 display access is deliberately broad
-The run scripts call `xhost +local:` before starting the container.  
-This authorizes local connections to the X server.  
-We use it because the credentials seen by the X server vary between rootful Docker, rootless Docker, user-namespace remapping, and different host users.  
+### 4.2. X11 display access is deliberately broad (high)
+*a) What we do.*
+The host run scripts call `xhost +local:` before starting the container.
+They pass `DISPLAY` to the container and mount `/tmp/.X11-unix` into it.
+The host scripts fail immediately if `DISPLAY` is unset or empty.
+
+*b) Security implication.*
+Any local process on the host can connect to the X display while the `xhost +local:` rule is active.
+Any container process with display access can reach the mounted X11 socket.
+An X11 client can inspect screen contents and synthesize input for other X11 clients.
+
+*c) Why we do it and what the advantages are.*
+X11 credentials vary between rootful Docker, rootless Docker, user-namespace remapping, and different host users.
 A fixed user name or UID is not stable across those modes.
-
-The consequence is important: any local process on the host can connect to the X display while this rule is active.  
-Use this image only in an environment where that is acceptable.
-
-
-### 4.3. A stricter X11 alternative: Xauthority cookies
-If `xhost +local:` is undesirable, keep host access control enabled and share the host session's Xauthority cookie with the container.  
-Authorization then depends on the `MIT-MAGIC-COOKIE-1` secret instead of on UIDs or user names.
-
-Copy the cookie file to a location readable by the container's `user`, mount it read-only, and set `XAUTHORITY` to that path inside the container.  
-Do not make the cookie file world-readable: anyone who can read it can access the display.  
-Also note that the X11 Unix socket is mounted into the container, so any container process with valid authorization can reach the X server.
+A stricter alternative is to keep host access control enabled and share an Xauthority cookie read-only.
+The cookie must not be world-readable because any reader can access the display.
 
 
-### 4.4. WorkBuddy's CLI sandbox selects Bubblewrap
-The image sets `WB_SANDBOX_BACKEND=bwrap`, keeps `ENABLE_LINUX_SANDBOX_CLI=1` and `WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI=1`, and `start_session.sh` forwards those values.
+### 4.3. Electron's sandbox is disabled for container use (high)
+*a) What we do.*
+`start_workbuddy.sh` launches WorkBuddy with `--no-sandbox`.
+`start_session.sh` also sets `GLYCIN_DISABLE_SANDBOX=i-know-the-risks`.
+`/opt/WorkBuddy/chrome-sandbox` is kept as `root:root 0755` and is not setuid.
 
-Because Bubblewrap user namespaces are unavailable in this container, WorkBuddy cannot create a namespace sandbox.
-Its own probe reports `user_ns=false` and it degrades to `level=seccomp_only` with `seccomp_mode=notify_supervisor`.
-The CLI sandbox is active, but without a separate mount namespace.
+*b) Security implication.*
+Chromium renderer and zygote isolation are disabled for the GUI.
+A GUI compromise runs as the unprivileged `user` inside the container.
+That user still has host networking and X11 access.
+The non-setuid helper avoids an unnecessary local privilege-elevation target.
+
+*c) Why we do it and what the advantages are.*
+Chromium's zygote requires PID and network namespaces that this container cannot create.
+The observed error is that namespace creation fails with `Operation not permitted`.
+Making the SUID helper setuid changes which check fails and does not restore the GUI sandbox.
+Docker remains the GUI boundary.
+These settings must not be copied into a host installation of WorkBuddy.
 
 
-### 4.5. Bubblewrap stays unprivileged
-The image installs the distribution `bubblewrap` package explicitly.
-`/usr/bin/bwrap` is mode `0755`, not setuid.
-No compiler toolchain and no setuid build are needed.
+### 4.4. WorkBuddy's CLI sandbox degrades to seccomp-only supervision (high)
+*a) What we do.*
+The image sets `ENABLE_LINUX_SANDBOX_CLI=1`, `WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI=1`, and `WB_SANDBOX_BACKEND=bwrap`.
+`start_session.sh` forwards those values with image defaults.
+WorkBuddy probes bwrap, finds that user namespaces are unavailable, and falls back to a seccomp user-notify supervisor.
+Both old and new managed version labels resolve to the system runtimes.
 
-The binary is present so WorkBuddy can probe and select the backend.
-The namespace path itself is unavailable in this container, so WorkBuddy falls back to seccomp-only supervision.
-This is deliberate: the earlier attempt to build a setuid-capable Bubblewrap added privileges and complexity without making the nested sandbox reliable.
+*b) Security implication.*
+There is no mount namespace and no bwrap filesystem boundary.
+The effective layer is WorkBuddy's policy engine plus shell, Python, and Node runtime shims.
+Approval rules, denied paths, banned-program checks, and pre-write backups still apply.
+WorkBuddy's own `~/.ssh/` preset can ask for approval and may cause an unsandboxed rerun after approval.
+We do not override that vendor policy.
+
+*c) Why we do it and what the advantages are.*
+Earlier attempts to make bwrap work required escalating capabilities and setuid helpers.
+They still failed in this nested environment.
+Disabling the CLI sandbox entirely removed the policy layer.
+This design keeps the useful policy layer without privileged helpers.
 
 
-### 4.6. No capabilities are handed to the session
+### 4.5. No Linux capabilities are handed to the session (medium)
+*a) What we do.*
 `start_session.sh` uses `setpriv --reuid=user --regid=user --init-groups --inh-caps=-all --ambient-caps=-all`.
-Both the effective and ambient capability sets are empty.
+The run scripts do not add `SYS_ADMIN`, `NET_ADMIN`, or `SYS_PTRACE`.
+The Docker socket is not mounted.
+Rootless Docker is preferred.
 
-WorkBuddy's seccomp-only fallback does not require ambient capabilities.
-This is the central improvement over the earlier privileged Bubblewrap design: the policy layer is retained without handing `CAP_SYS_ADMIN` and friends to the session.
+*b) Security implication.*
+Effective and ambient capability sets are empty.
+The session cannot use `CAP_SYS_ADMIN` or related privileges.
+A process inside the session remains an unprivileged user.
+Docker remains the real isolation boundary.
 
-
-### 4.7. No extra Docker capabilities are required
-The run scripts do not add `--cap-add SYS_ADMIN`, `--cap-add NET_ADMIN`, or `--cap-add SYS_PTRACE`.
-Adding them would grant unnecessary privileges without enabling the Bubblewrap namespace path, because the failure here is the missing user namespace, not the capability set.
-
-
-### 4.8. No setuid Bubblewrap helper is used
-`/usr/bin/bwrap` is mode `0755`, not setuid.
-The WorkBuddy CLI sandbox does not depend on setuid Bubblewrap in this image. Neither does the Chromium GUI, as described in section 4.10.
-
-
-### 4.9. Electron's sandbox is disabled for container use
-`start_workbuddy.sh` launches WorkBuddy with `--no-sandbox`. Chromium's zygote requires PID and network namespaces, and those are not permitted in this Docker setup:
-
-```text
-Failed to move to new namespace: PID namespaces supported,
-Network namespace supported, but failed: errno = Operation not permitted
-```
-
-Making the SUID helper setuid does not solve this; it changes which check fails. Docker is therefore the GUI sandbox boundary.  
-To make dialogs such as "Save As" work, `start_session.sh` also sets:
-
-```text
-GLYCIN_DISABLE_SANDBOX=i-know-the-risks
-```
-
-This is separate from the WorkBuddy CLI sandbox discussed above. Do not reuse these settings for a WorkBuddy installation directly on the host.
+*c) Why we do it and what the advantages are.*
+The earlier setuid bwrap design required broad ambient capabilities and was unreliable.
+The seccomp-only fallback does not require those capabilities.
+This is the central improvement over that earlier design.
 
 
-### 4.10. The Chromium sandbox helper is not setuid root
-Because the GUI is launched with `--no-sandbox`, `/opt/WorkBuddy/chrome-sandbox` is not used. `install_workbuddy.sh` keeps it at `root:root 0755`, and the build verifier asserts that mode. This avoids an unnecessary setuid helper. This is separate from the unprivileged `bwrap` backend probe in section 4.5. Rootless Docker is still preferred; rootful Docker remains discouraged.
+### 4.6. No address-space or memory cap is imposed (medium)
+*a) What we do.*
+We do not set `RLIMIT_AS` and do not impose a cgroup memory limit.
+The image allows large virtual address reservations and large resident allocations.
+The verifier checks that this capability remains available.
+
+*b) Security implication.*
+A single process can consume large amounts of memory and can affect host stability through the OOM killer.
+This is an accepted resource-isolation trade-off.
+
+*c) Why we do it and what the advantages are.*
+The historical 4 GiB `RLIMIT_AS` was the worst failure in this project.
+It crashed MCP servers and broke tools that reserve large address ranges.
+Removing it fixed those failures.
+Six GiB allocations and MCP tool calls now pass.
 
 
-### 4.11. Build-time and post-build verification
-The Docker build verifies that:
+### 4.7. Root startup and profile preparation are followed by privilege dropping (medium)
+*a) What we do.*
+The container starts as root.
+`start_session.sh` starts D-Bus and creates WorkBuddy profile directories while still root.
+It chowns each directory to `user`.
+It applies `chmod -R 777` to the Crashpad directory.
+It then drops to `user`.
 
-- `bubblewrap` is installed, `/usr/bin/bwrap` is not setuid, and `bwrap --version` works;
-- `/opt/WorkBuddy/chrome-sandbox` is owned by `root` and has mode `0755`;
-- `/usr/local/bin/start_workbuddy.sh` passes `--no-sandbox` to WorkBuddy;
-- the sandbox environment variables and `WB_SANDBOX_BACKEND=bwrap` are forwarded;
-- the session has no effective or ambient capabilities;
-- a 6 GiB virtual address space can still be reserved, so the old 4 GiB `RLIMIT_AS` regression has not returned;
-- all tools exist, report versions, and work as `user`;
-- `app.asar` contains no forced sandbox-disable assignment and the CLI config reports `sandbox.enabled=false`;
-- WorkBuddy's managed Python and Node aliases resolve to the apt-installed system runtimes;
-- the sandbox supervisor binaries and seccomp mode are recorded.
+*b) Security implication.*
+Root performs a small and bounded setup phase.
+The Crashpad tree is world-writable inside the container.
+If the configuration volume is shared with the host, those files are part of persistent state.
 
-The inner verifier is executed through the real capability-free `start_session.sh` path. It records sandbox helper processes and sockets as information rather than requiring them, because the WorkBuddy GUI is not running during that check. It also cannot run a command through the seccomp supervisor end to end: that path requires an authenticated WorkBuddy session and WorkBuddy's internal IPC protocol. The `chrome-sandbox` mode check and the static `--no-sandbox` launch-flag check are the guards against GUI startup aborts.
-
-The GitHub Actions workflow repeats the same verification in a freshly started container.
-The output of the verification is in the Action's logs.
-ACP and background command execution remain informational skips.
+*c) Why we do it and what the advantages are.*
+WorkBuddy creates `SingletonLock` directly under `.workbuddy/app`.
+A root-owned parent directory causes GUI startup to abort.
+Preparing the directories before dropping privileges avoids that failure.
 
 
-### 4.12. Host networking is used for convenience
-The provided run scripts use `--network host`.  
-This avoids NAT and published-port problems for the GUI and local services, but it also places the container in the host network namespace: processes inside the container can reach host-local services such as `127.0.0.1:PORT`.
+### 4.8. Shared directories and persistent volumes are permissive (medium)
+*a) What we do.*
+The run scripts mount a shared host directory into `/home/user/workbuddy-data`.
+They also mount named volumes for `.workbuddy` and `WorkBuddy`.
+They create the shared directory with mode `0777` if it does not exist.
+They suggest `chmod 777` when it already exists.
 
-Use a bridge network with explicitly published ports if that level of access is unacceptable.
+*b) Security implication.*
+Any local user who can access the shared directory may read or modify its files.
+The persistent volumes contain session data, configuration, and possibly credentials.
+They should be treated as sensitive.
 
-
-### 4.14. Shared directories and volume permissions are intentionally permissive
-The run scripts create the shared directory if necessary and suggest `chmod 777` so that the container's `user` can write to it.  
-This is convenient but broad; any local user who can access that directory may read or modify the shared files.
-
-Prefer ownership or ACLs that grant access only to the host user and the container UID (`1001` by default).  
-The persistent Docker volumes for `~/.workbuddy` and `~/WorkBuddy` contain session data, configuration, and possibly credentials, so treat them as sensitive.
-
-
-### 4.15. WorkBuddy profile directories are prepared before dropping privileges
-`start_session.sh` creates `/home/user/.workbuddy`, `/home/user/.workbuddy/app`, and the Crashpad directories while still running as root, and chowns each one to `user`.  
-This matters because WorkBuddy creates `SingletonLock` directly in `.workbuddy/app`.
-If that parent directory were left root-owned, GUI startup would abort with `Failed to create .../SingletonLock: Permission denied`.  
-The Crashpad directories additionally receive `chmod -R 777` so that the GUI process can write crash reports regardless of setup details.
-This is permissible inside the container, but it is another reason not to expose the container's internal state to untrusted local users.
-If the configuration volume is shared with the host, these directories are part of persistent state and should be considered sensitive.
+*c) Why we do it and what the advantages are.*
+This makes it simple for the container user to write to shared files.
+It avoids UID mismatches across rootful and rootless Docker.
+Prefer ownership or ACLs that grant access only to the intended host user and container UID.
 
 
-### 4.16. WorkBuddy uses the system Python and Node runtimes
-The WorkBuddy deb bundles its own Python and Node runtimes under `/opt/WorkBuddy/resources/runtime`, adding roughly 596 MB to the image. 
-`use_system_runtimes.sh` replaces those two runtime roots with symlinks to small synthetic roots whose `bin`, `lib`, `include`, and `share` directories point at the apt-installed system runtimes.
-It is idempotent and runs both at build time and from `start_session.sh` on every container start.
-This matters because a persisted config volume otherwise keeps stale version labels and WorkBuddy injects outdated PATH entries.
-Besides reducing the image size, this has the advantage that WorkBuddy's view on Python and JavaScript are identical to what the host system has.
-Things that WorkBuddy installs, if it would do so, become available to the whole system and everything that we install becomes available to WorkBuddy.
+### 4.9. WorkBuddy uses system runtimes and user-owned language environments (medium)
+*a) What we do.*
+WorkBuddy's bundled Python and Node runtime trees are replaced by symlinks to synthetic roots.
+Those roots point to the apt-installed Python and Node.
+`/home/user/venv` is the real Python environment and WorkBuddy's managed venv path points to it.
+`/home/user/nodeenv` is the npm global prefix and is exposed through `NPM_CONFIG_PREFIX` and `NODE_PATH`.
+`pip install numpy requests` runs once at image build time.
+Versions are detected dynamically and are not pinned in scripts.
 
-The image installs `python3-pip`, `python3-venv`, and `python-is-python3`, so `/home/user/venv` has `python`, `python3`, `pip`, and `ensurepip`. 
-Optional packages `numpy` and `requests` are installed into that venv at build time. 
-`ENV PATH="/home/user/venv/bin:/home/user/nodeenv/bin:${PATH}"` and `ENV VIRTUAL_ENV="/home/user/venv"` activate it for every container process. 
-WorkBuddy's managed default venv path, `~/.workbuddy/binaries/python/envs/default`, is a symlink to `/home/user/venv`. 
-This lets downstream images such as `workbuddy_cs` install their Python packages into the same environment.
-It also makes all installed packages directly available to WorkBuddy as-is.
+*b) Security implication.*
+The language environments are writable by `user` at runtime.
+Packages installed into them become visible to WorkBuddy.
+Build-time package installation trusts apt, PyPI, and npm.
+WorkBuddy's internal version labels no longer match the resolved runtime versions.
 
-Node has no virtual-environment mechanism. Its equivalent here is a user-owned npm global prefix: `/home/user/nodeenv`, exposed through `NPM_CONFIG_PREFIX`, `NODE_PATH`, and the PATH entry above. 
-`npm install -g` therefore writes as `user`, not root, and those packages are visible to Node programs.
+*c) Why we do it and what the advantages are.*
+The removed bundled runtimes consumed roughly 596 MB uncompressed.
+WorkBuddy and the system now see the same Python and Node behavior.
+Downstream images such as `workbuddy_cs` can install packages into the shared environments.
+Dynamic detection avoids pinning tool versions.
 
-The missing `cli-connector-packages/bin` and `external-packages/pdf-cli` PATH directories are created as well. 
-Two broker shim files missing from WorkBuddy's active shim directory are copied from its bundled agent-harness copy. 
-The managed version aliases are not pinned to a fixed version: they follow whatever apt installed. 
-WorkBuddy still advertises its internally compiled version labels in PATH; both labels resolve to the system runtimes, so this is only a naming mismatch.
-`NO_PROXY` is set for loopback so `curl` does not send localhost requests to WorkBuddy's HTTP proxy.
-The verifier records and checks both versions, the default venv, the npm prefix, the PATH directories, the broker shim files, and `pip freeze` / `npm list -g` on every build.
+
+### 4.10. Loopback traffic bypasses WorkBuddy's HTTP proxy (low)
+*a) What we do.*
+The image sets `NO_PROXY` and `no_proxy` for `localhost`, `127.0.0.1`, and `::1`.
+`start_session.sh` forwards those values with defaults.
+
+*b) Security implication.*
+Local requests are not routed through WorkBuddy's HTTP proxy.
+This reduces accidental disclosure of local API traffic to the proxy process.
+
+*c) Why we do it and what the advantages are.*
+The self-test found that `curl` sent localhost requests through the proxy and returned a proxy-generated body with exit code zero.
+The loopback bypass avoids silent false success.
+
+
+### 4.11. Runtime shims and broker files are part of the policy layer (low)
+*a) What we do.*
+WorkBuddy sets `BASH_ENV`, `PYTHONPATH`, and `NODE_OPTIONS` for runtime shims.
+`use_system_runtimes.sh` copies two missing broker files into the active shim directory.
+It also creates the empty `cli-connector-packages/bin` and `external-packages/pdf-cli` directories.
+
+*b) Security implication.*
+Shim code executes in ordinary shell, Python, and Node processes.
+A missing broker file previously caused silent degradation.
+The placeholder directories add no capabilities.
+
+*c) Why we do it and what the advantages are.*
+The shims carry safe-delete and policy hooks.
+Copying the missing broker files restores the intended vendor behavior.
+Creating the PATH directories removes dead entries.
+
+
+### 4.12. Image environment variables are centralized (low)
+*a) What we do.*
+All image `ENV` declarations are at the top of the Dockerfile.
+`start_session.sh` uses `${VAR:-default}` for image-provided variables.
+`HOME`, `USER`, `LOGNAME`, and `SHELL` remain fixed to the session user.
+`GDK_PIXBUF_MODULEDIR` is detected at runtime.
+
+*b) Security implication.*
+Build and runtime see the same declared settings.
+Downstream images can override selected values.
+The session user identity cannot be inherited from root by mistake.
+
+*c) Why we do it and what the advantages are.*
+Central declarations reduce configuration drift.
+Defaults keep the script usable when a value is missing.
+Runtime detection avoids pinning package-versioned paths.
+
+
+### 4.13. Build-time and post-build verification guard regressions (low)
+*a) What we do.*
+The Docker build verifies commands, packages, paths, modes, capabilities, environment markers, runtime aliases, venv tooling, npm prefix, and version reporting.
+The GitHub Actions workflow repeats verification in a fresh container.
+
+*b) Security implication.*
+Verification detects regressions in security-relevant setup.
+It is not a sandbox and does not prove end-to-end policy enforcement.
+ACP control-plane and background execution checks remain informational skips.
+
+*c) Why we do it and what the advantages are.*
+The checks catch broken launch flags, wrong file modes, missing capabilities, and runtime drift.
+They make build failures explicit instead of producing a broken image.
+
+
+### 4.14. Timezone data and shared memory are deliberately minimal (informational)
+*a) What we do.*
+The run scripts mount `/etc/localtime` and `/etc/timezone` read-only.
+They set `--shm-size=1g`.
+
+*b) Security implication.*
+Only read-only host time configuration is exposed.
+Shared memory is scoped to the container.
+
+*c) Why we do it and what the advantages are.*
+Read-only mounts provide correct timestamps without host write access.
+A larger shared memory segment avoids GUI and browser stability problems.
+
+
+### 4.15. Failed approaches and the reasons we abandoned them
+We tried to make Bubblewrap work with setuid support.
+We built a special Bubblewrap version with `-Dsupport_setuid=true`.
+We installed it as `root:root 4755`.
+That path required mode `4755` and special runtime handling.
+It still did not make the nested namespace sandbox reliable.
+We removed the setuid helper and returned to the distribution package at mode `0755`.
+
+We tried to supply more Linux capabilities to the session.
+We added `SYS_ADMIN`, `NET_ADMIN`, `SYS_PTRACE`, and a long list of ambient capabilities.
+We also added matching `--cap-add` flags to `docker run`.
+Bubblewrap still failed because the decisive blocker was the unavailable user namespace.
+Each additional capability increased the security cost without fixing the problem.
+We removed all extra capabilities.
+
+We tried the Minijail backend.
+It either failed during mount setup with exit code 251 or degraded without the namespace layer.
+It did not provide a working alternative to Bubblewrap.
+We selected `WB_SANDBOX_BACKEND=bwrap` instead.
+
+We tried to disable the CLI sandbox with environment variables.
+The WorkBuddy binary forced the sandbox variable back to `1`.
+Environment overrides alone did not disable the sandbox.
+We therefore rejected that approach.
+
+We tried to patch `app.asar` to disable the sandbox binary assignment.
+The patch was version-dependent and fragile.
+The original 4 GiB `RLIMIT_AS` problem disappear for unclear reasons, most likely due to an upstream change.
+The patch became obsolete and was removed.
+However, notice that the 4 GiB `RLIMIT_AS` crashed MCP servers and broke tools that reserve large address ranges.
+That was the worst failure encountered in this project.
+
+We tried to run the GUI without `--no-sandbox`.
+The `chrome-sandbox` helper at mode `0755` aborted with a SUID-helper error.
+The helper at mode `4755` got past that check but Chromium's zygote failed with namespace `EPERM`.
+We kept `--no-sandbox` and the non-setuid helper.
+
+We tried bridge networking.
+The GUI failed with `Missing X server or $DISPLAY`.
+Restoring `--network host` made the same image work.
+We therefore kept host networking as the default.
+We did not find a constant and automatically constructable replacement that preserves the GUI.
+
+We tried fixed tool version labels in scripts.
+Future Python or Node versions would have broken those paths and checks.
+We replaced them with dynamic detection and `${VAR:-default}` fallbacks.
+Verifier scripts keep hard-coded expectations only where they are intentional regression guards.
 
 
 ## 5. License
