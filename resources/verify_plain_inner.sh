@@ -419,6 +419,71 @@ check_workbuddy_launch_flags() {
   echo "OK: WorkBuddy launcher disables Chromium sandbox"
 }
 
+check_managed_runtimes() {
+  local kind version exe managed system resolved
+  for kind in python node; do
+    local dir="/home/user/.workbuddy/binaries/$kind/versions"
+    [ -f "$dir/current" ] || { echo "FAIL: missing managed $kind version file"; return 1; }
+    version="$(sed -n '1p' "$dir/current")"
+    [ -n "$version" ] || { echo "FAIL: empty managed $kind version"; return 1; }
+    [ -e "$dir/$version" ] || { echo "FAIL: managed $kind version '$version' missing"; return 1; }
+
+    if [ "$kind" = "python" ]; then
+      exe="$dir/$version/bin/python3"
+      system="$(python3 --version 2>&1 | sed -n '1p')"
+    else
+      exe="$dir/$version/bin/node"
+      system="$(node --version 2>&1 | sed -n '1p')"
+    fi
+    [ -x "$exe" ] || { echo "FAIL: managed $kind executable missing: $exe"; return 1; }
+    managed="$("$exe" --version 2>&1 | sed -n '1p')"
+    [ "$managed" = "$system" ] || {
+      echo "FAIL: managed $kind is '$managed', system is '$system'"
+      return 1
+    }
+    resolved="$(readlink -f "$exe" 2>/dev/null || true)"
+    case "$resolved" in
+      /usr/bin/*) ;;
+      *) echo "FAIL: managed $kind does not resolve to a system binary: $resolved"; return 1 ;;
+    esac
+    echo "OK: managed $kind $version -> $exe ($managed)"
+  done
+
+  for kind in python node; do
+    [ -L "/opt/WorkBuddy/resources/runtime/$kind" ] || {
+      echo "FAIL: bundled $kind runtime was not replaced with a symlink"
+      return 1
+    }
+  done
+  echo "OK: bundled WorkBuddy runtimes are symlinks to the system runtimes"
+}
+
+check_sandbox_supervisor_artifacts() {
+  local vendor cli center socket seccomp filters
+  vendor="/opt/WorkBuddy/resources/app.asar.unpacked/cli/vendor/sandbox"
+  cli="$(find "$vendor" -maxdepth 3 -type f -name 'sandbox-cli' -print 2>/dev/null | sed -n '1p')"
+  center="$(find "$vendor" -maxdepth 3 -type f -name 'sandbox-center' -print 2>/dev/null | sed -n '1p')"
+  [ -n "$cli" ] || { echo "FAIL: sandbox-cli binary not found"; return 1; }
+  [ -n "$center" ] || { echo "FAIL: sandbox-center binary not found"; return 1; }
+  [ -x "$cli" ] || { echo "FAIL: sandbox-cli is not executable"; return 1; }
+  [ -x "$center" ] || { echo "FAIL: sandbox-center is not executable"; return 1; }
+  echo "OK: sandbox supervisor binaries: $(basename "$cli"), $(basename "$center")"
+
+  seccomp="$(sed -n 's/^Seccomp:[[:space:]]*//p' /proc/self/status 2>/dev/null | sed -n '1p')"
+  filters="$(sed -n 's/^Seccomp_filters:[[:space:]]*//p' /proc/self/status 2>/dev/null | sed -n '1p')"
+  echo "INFO: Seccomp=$seccomp Seccomp_filters=${filters:-<none>}"
+  [ "$seccomp" = "2" ] || { echo "FAIL: seccomp mode is not 2"; return 1; }
+
+  socket="${SANDBOX_CENTER_IPC_ADDRESS:-}"
+  if [ -n "$socket" ] && [ -S "$socket" ]; then
+    echo "OK: sandbox center socket present at $socket"
+  else
+    echo "INFO: no active sandbox center socket in the non-GUI verifier"
+  fi
+  echo "INFO: a mediated command requires an authenticated WorkBuddy session; it is not exercised here"
+  echo "OK: sandbox supervisor artifacts and seccomp state recorded"
+}
+
 check_firefox_version() {
   local version
   version="$(sed -n 's/^Version=//p' /opt/firefox/application.ini | sed -n '1p')"
@@ -668,6 +733,8 @@ run_step "ssh_functional" test_ssh
 run_step "desktop_commands" check_desktop_commands
 run_step "workbuddy_paths" check_workbuddy_paths
 run_step "workbuddy_launch_flags" check_workbuddy_launch_flags
+run_step "managed_runtimes" check_managed_runtimes
+run_step "sandbox_supervisor_artifacts" check_sandbox_supervisor_artifacts
 run_step "workbuddy_cli_offline" check_workbuddy_cli_offline
 run_step "workbuddy_cli_config" check_workbuddy_cli_config
 run_step "sandbox_process_observation" observe_sandbox_processes

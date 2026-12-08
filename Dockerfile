@@ -25,6 +25,7 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     --mount=type=bind,source=resources/install_firefox_user.sh,target=/tmp/install_firefox_user.sh \
     --mount=type=bind,source=resources/install_workbuddy.sh,target=/tmp/install_workbuddy.sh \
     --mount=type=bind,source=resources/record_versions.sh,target=/tmp/record_versions.sh \
+    --mount=type=bind,source=resources/use_system_runtimes.sh,target=/tmp/use_system_runtimes.sh \
     --mount=type=bind,source=resources/verify_plain_build.sh,target=/tmp/verify_plain_build.sh \
     --mount=type=bind,source=resources/verify_plain_inner.sh,target=/tmp/verify_plain_inner.sh \
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Welcome to building the plain WorkBuddy Image." &&\
@@ -112,6 +113,8 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     /bin/bash /tmp/install_workbuddy.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Creating the plain user." &&\
     useradd -m -s /bin/bash user &&\
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Redirecting WorkBuddy's managed runtimes to the system versions." &&\
+    /bin/bash /tmp/use_system_runtimes.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Invoking dbus installer." &&\
     /bin/bash /tmp/install_dbus.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Making start scripts executable." &&\

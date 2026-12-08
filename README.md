@@ -274,9 +274,11 @@ The Docker build verifies that:
 - the session has no effective or ambient capabilities;
 - a 6 GiB virtual address space can still be reserved, so the old 4 GiB `RLIMIT_AS` regression has not returned;
 - all tools exist, report versions, and work as `user`;
-- `app.asar` contains no forced sandbox-disable assignment and the CLI config reports `sandbox.enabled=false`.
+- `app.asar` contains no forced sandbox-disable assignment and the CLI config reports `sandbox.enabled=false`;
+- WorkBuddy's managed Python and Node aliases resolve to the apt-installed system runtimes;
+- the sandbox supervisor binaries and seccomp mode are recorded.
 
-The inner verifier is executed through the real capability-free `start_session.sh` path. It records sandbox helper processes and sockets as information rather than requiring them, because the WorkBuddy GUI is not running during that check. The `chrome-sandbox` mode check and the static `--no-sandbox` launch-flag check are the guards against GUI startup aborts.
+The inner verifier is executed through the real capability-free `start_session.sh` path. It records sandbox helper processes and sockets as information rather than requiring them, because the WorkBuddy GUI is not running during that check. It also cannot run a command through the seccomp supervisor end to end: that path requires an authenticated WorkBuddy session and WorkBuddy's internal IPC protocol. The `chrome-sandbox` mode check and the static `--no-sandbox` launch-flag check are the guards against GUI startup aborts.
 
 The GitHub Actions workflow repeats the same verification in a freshly started container.
 The output of the verification is in the Action's logs.
@@ -305,6 +307,15 @@ If that parent directory were left root-owned, GUI startup would abort with `Fai
 The Crashpad directories additionally receive `chmod -R 777` so that the GUI process can write crash reports regardless of setup details.
 This is permissible inside the container, but it is another reason not to expose the container's internal state to untrusted local users.
 If the configuration volume is shared with the host, these directories are part of persistent state and should be considered sensitive.
+
+
+### 4.16. WorkBuddy uses the system Python and Node runtimes
+The WorkBuddy deb bundles its own Python 3.13 and Node 22 runtimes under `/opt/WorkBuddy/resources/runtime`, adding roughly 596 MB to the image. 
+`use_system_runtimes.sh` replaces those two runtime roots with symlinks to small synthetic roots whose `bin`, `lib`, `include`, and `share` directories point at the apt-installed system runtimes. 
+It also pre-seeds the `~/.workbuddy/binaries/*/versions/current` aliases so that WorkBuddy resolves `python3` and `node` to the system versions (Python 3.14.8 and Node 24.19.0 in the current image). 
+The managed version aliases are not pinned to a fixed version: they follow whatever apt installed. 
+The verifier records and checks both versions on every build. 
+If a future WorkBuddy update tries to download its bundled runtimes again, the `managed_runtimes` check will detect the mismatch.
 
 
 ## 5. License
