@@ -15,6 +15,15 @@ set -o errexit
   exit 1
 }
 
+ensure_link() {
+  local target="$1" link="$2"
+  if [ -L "$link" ] && [ "$(readlink "$link")" = "$target" ]; then
+    return 0
+  fi
+  rm -rf "$link"
+  ln -s "$target" "$link"
+}
+
 PYTHON_VERSION="$(python3 -c 'import sys; print(".".join(str(x) for x in sys.version_info[:3]))')"
 NODE_VERSION="$(node --version | sed 's/^v//')"
 BUNDLED="/opt/WorkBuddy/resources/runtime"
@@ -25,38 +34,68 @@ echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Using system Python $PYTHON_VERSION and No
 
 # Build synthetic runtime roots with the layout WorkBuddy expects:
 # <root>/bin, <root>/lib, <root>/include, and <root>/share.
-rm -rf "$PY_ROOT" "$NODE_ROOT"
 mkdir -p "$PY_ROOT" "$NODE_ROOT/lib"
-ln -s /usr/bin "$PY_ROOT/bin"
-ln -s /usr/lib "$PY_ROOT/lib"
-ln -s /usr/include "$PY_ROOT/include"
-ln -s /usr/share "$PY_ROOT/share"
-ln -s /usr/bin "$NODE_ROOT/bin"
-ln -s /usr/share/nodejs "$NODE_ROOT/lib/node_modules"
-ln -s /usr/include/node "$NODE_ROOT/include"
-ln -s /usr/share/nodejs "$NODE_ROOT/share"
+ensure_link /usr/bin "$PY_ROOT/bin"
+ensure_link /usr/lib "$PY_ROOT/lib"
+ensure_link /usr/include "$PY_ROOT/include"
+ensure_link /usr/share "$PY_ROOT/share"
+ensure_link /usr/bin "$NODE_ROOT/bin"
+ensure_link /usr/share/nodejs "$NODE_ROOT/lib/node_modules"
+ensure_link /usr/include/node "$NODE_ROOT/include"
+ensure_link /usr/share/nodejs "$NODE_ROOT/share"
 
 # Retarget the bundled runtime roots. They used to be real directories holding
-# Python 3.13.12 and Node 22.22.2; they are now symlinks to the system runtimes.
+# older Python and Node versions; they are now symlinks to the system runtimes.
 mkdir -p "$BUNDLED"
-rm -rf "$BUNDLED/python" "$BUNDLED/node"
-ln -s "$PY_ROOT" "$BUNDLED/python"
-ln -s "$NODE_ROOT" "$BUNDLED/node"
+ensure_link "$PY_ROOT" "$BUNDLED/python"
+ensure_link "$NODE_ROOT" "$BUNDLED/node"
 
-# Pre-seed the version aliases that WorkBuddy reads from the config volume.
-# Fresh named volumes inherit these paths from the image on first use.
-for entry in "python:$PYTHON_VERSION:python3" "node:$NODE_VERSION:node"; do
+# Correct the version aliases. A persisted config volume otherwise keeps the
+# stale version labels, which makes WorkBuddy inject wrong PATH entries.
+for entry in "python:$PYTHON_VERSION" "node:$NODE_VERSION"; do
   kind="${entry%%:*}"
-  rest="${entry#*:}"
-  version="${rest%%:*}"
-  exe="${rest##*:}"
+  version="${entry##*:}"
   dir="/home/user/.workbuddy/binaries/$kind/versions"
   install -d -o user -g user -m 0755 "$dir"
-  ln -sfn "$BUNDLED/$kind" "$dir/$version"
+  ensure_link "$BUNDLED/$kind" "$dir/$version"
+  for old in "$dir"/*; do
+    [ -L "$old" ] || continue
+    ensure_link "$BUNDLED/$kind" "$old"
+  done
   printf '%s' "$version" > "$dir/current"
   chown user:user "$dir/current"
   chmod 0644 "$dir/current"
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): WorkBuddy $kind version alias '$version' -> $BUNDLED/$kind/bin/$exe"
 done
 
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): WorkBuddy now uses the system Python and Node runtimes."
+# WorkBuddy expects a managed default venv with python, python3, and pip.
+# Keep the real environment at /home/user/venv so downstream images can add
+# packages there, and make WorkBuddy's managed path a symlink to it.
+VENV="/home/user/venv"
+if [ ! -x "$VENV/bin/python3" ] || ! "$VENV/bin/python3" -c 'import pip' >/dev/null 2>&1; then
+  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Creating /home/user/venv."
+  rm -rf "$VENV"
+  python3 -m venv "$VENV"
+fi
+chown -R user:user "$VENV"
+install -d -o user -g user -m 0755 "/home/user/.workbuddy/binaries/python/envs"
+MANAGED_VENV="/home/user/.workbuddy/binaries/python/envs/default"
+ensure_link "$VENV" "$MANAGED_VENV"
+chown -h user:user "$MANAGED_VENV"
+
+# WorkBuddy injects these directories into PATH; create them so the entries
+# are not dead. They are allowed to stay empty.
+install -d -o user -g user -m 0755 "/home/user/.workbuddy/binaries/node/cli-connector-packages/bin"
+install -d -o user -g user -m 0755 /home/user/.workbuddy/external-packages/pdf-cli
+
+# The active Node shim is missing two broker files that exist in the bundled
+# agent-harness copy. Copy them so brokered filesystem policy can load.
+SHIM_ACTIVE="/opt/WorkBuddy/resources/app.asar.unpacked/cli/vendor/sandbox-center-runtime-kit/shim"
+SHIM_HARNESS="/opt/WorkBuddy/resources/app.asar.unpacked/node_modules/@genie/agent-harness/cli/vendor/sandbox-center-runtime-kit/shim"
+for file in node-brokered-fs-shim.cjs broker-ipc-client.cjs; do
+  if [ -f "$SHIM_HARNESS/$file" ] && [ ! -f "$SHIM_ACTIVE/$file" ]; then
+    install -m 0644 "$SHIM_HARNESS/$file" "$SHIM_ACTIVE/$file"
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Installed missing broker shim file $file."
+  fi
+done
+
+echo "$(date +'%0Y-%0m-%0d %0R:%0S'): WorkBuddy runtime preparation complete."

@@ -153,6 +153,18 @@ record_dpkg "gzip" "gzip"
 record_dpkg "tar" "tar"
 record_cmd "Python 3" yes python3 --version
 record_dpkg "python3" "python3"
+managed_python="/home/user/.workbuddy/binaries/python/versions/$(cat /home/user/.workbuddy/binaries/python/versions/current 2>/dev/null || true)/bin/python3"
+if [ -x "$managed_python" ]; then
+  record_cmd "WorkBuddy managed Python" yes "$managed_python" --version
+else
+  printf -- '- WorkBuddy managed Python, not configured\n' >> "$TMP"
+fi
+venv_pip="/home/user/venv/bin/pip"
+if [ -x "$venv_pip" ]; then
+  record_cmd "WorkBuddy managed venv pip" yes "$venv_pip" --version
+else
+  printf -- '- WorkBuddy managed venv pip, not configured\n' >> "$TMP"
+fi
 record_cmd "Bubblewrap" yes bwrap --version
 record_dpkg "bubblewrap" "bubblewrap"
 
@@ -179,6 +191,12 @@ record_dpkg "openssh-client" "openssh-client"
 section "JavaScript"
 record_cmd "Node.js" yes node --version
 record_cmd "npm" yes npm --version
+managed_node="/home/user/.workbuddy/binaries/node/versions/$(cat /home/user/.workbuddy/binaries/node/versions/current 2>/dev/null || true)/bin/node"
+if [ -x "$managed_node" ]; then
+  record_cmd "WorkBuddy managed Node.js" yes "$managed_node" --version
+else
+  printf -- '- WorkBuddy managed Node.js, not configured\n' >> "$TMP"
+fi
 record_dpkg "nodejs" "nodejs"
 record_dpkg "npm" "npm"
 

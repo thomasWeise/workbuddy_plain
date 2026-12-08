@@ -310,12 +310,17 @@ If the configuration volume is shared with the host, these directories are part 
 
 
 ### 4.16. WorkBuddy uses the system Python and Node runtimes
-The WorkBuddy deb bundles its own Python 3.13 and Node 22 runtimes under `/opt/WorkBuddy/resources/runtime`, adding roughly 596 MB to the image. 
+The WorkBuddy deb bundles its own Python and Node runtimes under `/opt/WorkBuddy/resources/runtime`, adding roughly 596 MB to the image. 
 `use_system_runtimes.sh` replaces those two runtime roots with symlinks to small synthetic roots whose `bin`, `lib`, `include`, and `share` directories point at the apt-installed system runtimes. 
-It also pre-seeds the `~/.workbuddy/binaries/*/versions/current` aliases so that WorkBuddy resolves `python3` and `node` to the system versions (Python 3.14.8 and Node 24.19.0 in the current image). 
+It is idempotent and runs both at build time and from `start_session.sh` on every container start. This matters because a persisted config volume otherwise keeps stale version labels and WorkBuddy injects outdated PATH entries. 
+The image installs `python3-pip`, `python3-venv`, and `python-is-python3`, so `/home/user/venv` has `python`, `python3`, `pip`, and `ensurepip`. 
+`ENV PATH="/home/user/venv/bin:${PATH}"` and `ENV VIRTUAL_ENV="/home/user/venv"` activate it for every container process. 
+WorkBuddy's managed default venv path, `~/.workbuddy/binaries/python/envs/default`, is a symlink to `/home/user/venv`. 
+This lets downstream images such as `workbuddy_cs` install their Python packages into the same environment. 
+The missing `cli-connector-packages/bin` and `external-packages/pdf-cli` PATH directories are created as well. 
+Two broker shim files missing from WorkBuddy's active shim directory are copied from its bundled agent-harness copy. 
 The managed version aliases are not pinned to a fixed version: they follow whatever apt installed. 
-The verifier records and checks both versions on every build. 
-If a future WorkBuddy update tries to download its bundled runtimes again, the `managed_runtimes` check will detect the mismatch.
+The verifier records and checks both versions, the default venv, the PATH directories, and the broker shim files on every build.
 
 
 ## 5. License

@@ -235,7 +235,7 @@ if soft != resource.RLIM_INFINITY and soft < need:
     raise SystemExit(1)
 
 # Python's mmap module does not expose PROT_NONE, and mmap(-1, ...) with
-# explicit flags/prot fails with EBADF on some Python 3.14 builds. Call
+# explicit flags/prot fails with EBADF on some Python builds. Call
 # mmap(2) directly so the test keeps the original C semantics.
 flags = mmap.MAP_PRIVATE
 flags |= getattr(mmap, "MAP_ANONYMOUS", getattr(mmap, "MAP_ANON", 0))
@@ -456,6 +456,34 @@ check_managed_runtimes() {
     }
   done
   echo "OK: bundled WorkBuddy runtimes are symlinks to the system runtimes"
+
+  venv="/home/user/venv"
+  [ -x "$venv/bin/python3" ] || { echo "FAIL: $venv has no python3"; return 1; }
+  [ -x "$venv/bin/pip" ] || { echo "FAIL: $venv has no pip"; return 1; }
+  "$venv/bin/python3" -c 'import pip' >/dev/null 2>&1 || {
+    echo "FAIL: $venv cannot import pip"
+    return 1
+  }
+  managed_venv="/home/user/.workbuddy/binaries/python/envs/default"
+  [ -L "$managed_venv" ] || { echo "FAIL: WorkBuddy managed venv is not a symlink"; return 1; }
+  [ "$(readlink "$managed_venv")" = "$venv" ] || {
+    echo "FAIL: WorkBuddy managed venv does not point to $venv"
+    return 1
+  }
+  echo "OK: $venv has python3 and pip and is WorkBuddy's managed venv"
+
+  for dir in \
+      "/home/user/.workbuddy/binaries/node/cli-connector-packages/bin" \
+      "/home/user/.workbuddy/external-packages/pdf-cli"; do
+    [ -d "$dir" ] || { echo "FAIL: WorkBuddy PATH directory missing: $dir"; return 1; }
+  done
+  echo "OK: WorkBuddy-injected PATH directories exist"
+
+  shim="/opt/WorkBuddy/resources/app.asar.unpacked/cli/vendor/sandbox-center-runtime-kit/shim"
+  for file in node-brokered-fs-shim.cjs broker-ipc-client.cjs; do
+    [ -f "$shim/$file" ] || { echo "FAIL: missing Node broker shim file: $file"; return 1; }
+  done
+  echo "OK: Node broker shim files present"
 }
 
 check_sandbox_supervisor_artifacts() {

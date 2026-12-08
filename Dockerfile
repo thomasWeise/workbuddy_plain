@@ -17,6 +17,7 @@ ENV WB_SANDBOX_BACKEND=bwrap
 
 COPY resources/start_workbuddy.sh /usr/local/bin/start_workbuddy.sh
 COPY resources/start_session.sh /usr/local/bin/start_session.sh
+COPY resources/use_system_runtimes.sh /usr/local/bin/use_system_runtimes.sh
 
 RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     --mount=type=bind,source=firefox.tar.xz,target=/tmp/firefox.tar.xz \
@@ -91,6 +92,9 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
         openssh-client \
         patch \
         python3 \
+        python3-pip \
+        python3-venv \
+        python-is-python3 \
         ripgrep \
         shared-mime-info \
         wget \
@@ -130,12 +134,16 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     /bin/bash /tmp/verify_plain_build.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): All is done, we built the image workbuddy_plain."
 
+# Use the shared Python virtual environment by default. Downstream images such
+# as workbuddy_plain's derivates can install packages into it.
+ENV PATH="/home/user/venv/bin:${PATH}"
+ENV VIRTUAL_ENV="/home/user/venv"
+
 # This is needed so that we can share the display and actually start the GUI.
 ENV DISPLAY=:0
 ENV GDK_BACKEND=x11
 ENV XDG_SESSION_TYPE=x11
 ENV XDG_CURRENT_DESKTOP=GNOME
-ENV GDK_PIXBUF_MODULEDIR=/usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/2.10.0/loaders
 ENV LIBGL_ALWAYS_SOFTWARE=1
 ENV GALLIUM_DRIVER=llvmpipe
 ENV MESA_LOADER_DRIVER_OVERRIDE=swrast
