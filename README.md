@@ -21,11 +21,7 @@ More is explained in this [blog post](https://thomasweise.github.io/posts/2026-1
 This is an unofficial Docker image.
 It is not endorsed or supported by Tencent or WorkBuddy.**
 
-WorkBuddy normally runs in a Chrome Sandbox.
-However, here we put it *additionally* into a Docker container.
-So it runs in a sandbox inside a container.
-
-By putting WorkBuddy into a container, we can develop images where all the software and tools that WorkBuddy needs are installed together in a consistent image.
+By putting WorkBuddy into a Docker container, we can develop images where all the software and tools that WorkBuddy needs are installed together in a consistent image.
 For example, in [`workbuddy_cs`](https://thomasweise.github.io/workbuddy_cs), we put a computer science pipeline on top of this plain installation.
 Without the container, we would need to install many additional tools into our productive system.
 With the container, the setup and maintenance should become easier.
