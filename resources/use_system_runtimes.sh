@@ -47,6 +47,9 @@ echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Using system Python $PYTHON_VERSION and No
 # Python: the *whole* runtime root must be the venv. Linking only its bin
 # directory would hide pyvenv.cfg from CPython, which then reports /usr as
 # sys.prefix and cannot see any venv packages.
+# The parent does not exist in a fresh image because this script no longer
+# creates a synthetic runtime directory there; create it before linking.
+install -d -m 0755 "$(dirname "$PY_ROOT")"
 ensure_link "$VENV" "$PY_ROOT"
 
 # Node: WorkBuddy prepends this bin directory to PATH. It must contain only
