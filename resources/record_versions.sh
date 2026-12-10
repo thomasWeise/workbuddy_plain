@@ -189,6 +189,8 @@ record_dpkg "python3" "python3"
 managed_python="/home/user/.workbuddy/binaries/python/versions/$(cat /home/user/.workbuddy/binaries/python/versions/current 2>/dev/null || true)/bin/python3"
 if [ -x "$managed_python" ]; then
   record_cmd "WorkBuddy managed Python" yes "$managed_python" --version
+  managed_prefix="$("$managed_python" -c 'import sys; print(sys.prefix)' 2>/dev/null || true)"
+  printf -- '- WorkBuddy managed Python prefix, %s, %s\n' "${managed_prefix:-unavailable}" "$managed_python" >> "$TMP"
 else
   printf -- '- WorkBuddy managed Python, not configured\n' >> "$TMP"
 fi

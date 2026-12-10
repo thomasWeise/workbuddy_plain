@@ -124,6 +124,40 @@ dump_file() {
   fi
 }
 
+check_system_python_integrity() {
+  local path
+  /usr/bin/python3 -c 'import sys; sys.exit(0 if sys.prefix == "/usr" and sys.base_prefix == "/usr" else 1)' || {
+    log "  SYSTEM PYTHON FAIL: /usr/bin/python3 is not the system interpreter"
+    return 1
+  }
+  [ "$(readlink -f /usr/bin/python)" = "$(readlink -f /usr/bin/python3)" ] || {
+    log "  SYSTEM PYTHON FAIL: /usr/bin/python does not resolve to /usr/bin/python3"
+    return 1
+  }
+  for pkg in python3 python-is-python3 python3-venv python3-pip; do
+    [ -n "$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null || true)" ] || {
+      log "  SYSTEM PYTHON FAIL: Debian package $pkg is missing"
+      return 1
+    }
+  done
+  for line in 'home = /usr/bin' 'include-system-site-packages = false'; do
+    grep -Fqx -- "$line" /home/user/venv/pyvenv.cfg || {
+      log "  SYSTEM PYTHON FAIL: missing '$line' in /home/user/venv/pyvenv.cfg"
+      return 1
+    }
+  done
+  # Ubuntu package scripts use dpkg's sanitised PATH, not WorkBuddy's aliases.
+  for cmd in apt-get dpkg; do
+    path="$(env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+      sh -c "command -v $cmd" 2>/dev/null || true)"
+    case "$path" in
+      /usr/bin/*) log "  SANITISED PATH OK: $cmd -> $path" ;;
+      *) log "  SANITISED PATH FAIL: $cmd resolves to '${path:-missing}'"; return 1 ;;
+    esac
+  done
+  log "  SYSTEM PYTHON OK: /usr/bin/python3 remains the system interpreter"
+}
+
 [ "$(id -u)" -eq 0 ] || { log "FAIL: verify_plain_build.sh must run as root"; exit 1; }
 [ -f "$INNER" ] || { log "FAIL: inner verification script not found at $INNER"; exit 1; }
 
@@ -141,6 +175,8 @@ run_step "static_commands" check_commands \
 run_step "required_packages" check_packages \
   python3 bubblewrap git curl wget jq ripgrep xz-utils patch openssh-client \
   librsvg2-2 librsvg2-common librsvg2-bin dbus dbus-x11
+
+run_step "system_python_integrity" check_system_python_integrity
 
 run_step "workbuddy_package" check_packages workbuddy
 

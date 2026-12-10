@@ -419,8 +419,121 @@ check_workbuddy_launch_flags() {
   echo "OK: WorkBuddy launcher disables Chromium sandbox"
 }
 
+managed_python_uses_venv() {
+  local dir version exe venv_real resolved prefix link managed_venv
+  venv_real="$(readlink -f /home/user/venv)"
+  dir="/home/user/.workbuddy/binaries/python/versions"
+  [ -f "$dir/current" ] || { echo "FAIL: missing python versions/current"; return 1; }
+  version="$(sed -n '1p' "$dir/current")"
+  [ -n "$version" ] || { echo "FAIL: empty python versions/current"; return 1; }
+  exe="$dir/$version/bin/python3"
+  [ -x "$exe" ] || { echo "FAIL: managed python3 missing: $exe"; return 1; }
+  # The venv's python3 is a symlink into /usr/bin; its bin directory is the
+  # reliable indicator that the managed interpreter lives in the venv.
+  resolved="$(readlink -f "$(dirname "$exe")" 2>/dev/null || true)"
+  [ "$resolved" = "$venv_real/bin" ] || {
+    echo "FAIL: managed python3 bin dir resolves to '$resolved', expected '$venv_real/bin'"
+    return 1
+  }
+  prefix="$("$exe" -c 'import sys; print(sys.prefix)' 2>/dev/null || true)"
+  [ "$(readlink -f "$prefix" 2>/dev/null || true)" = "$venv_real" ] || {
+    echo "FAIL: managed python sys.prefix '$prefix' is not $venv_real"
+    return 1
+  }
+  "$exe" -c 'import sys, sysconfig; sys.exit(0 if sys.base_prefix == "/usr" and sysconfig.get_paths()["purelib"].endswith("site-packages") else 1)' >/dev/null 2>&1 || {
+    echo "FAIL: managed python is not a functional venv interpreter"
+    return 1
+  }
+  "$exe" -c 'import pip, numpy' >/dev/null 2>&1 || {
+    echo "FAIL: managed python cannot import venv packages"
+    return 1
+  }
+  for link in "$dir"/*; do
+    [ -L "$link" ] || continue
+    [ "$(readlink -f "$link")" = "$venv_real" ] || {
+      echo "FAIL: stale python alias $link -> $(readlink -f "$link")"
+      return 1
+    }
+  done
+  managed_venv="/home/user/.workbuddy/binaries/python/envs/default"
+  [ "$(readlink -f "$managed_venv" 2>/dev/null || true)" = "$venv_real" ] || {
+    echo "FAIL: managed venv does not resolve to $venv_real"
+    return 1
+  }
+  echo "OK: all managed python aliases and the managed venv resolve to $venv_real"
+}
+
+managed_node_bin_isolated() {
+  local dir version bin exe resolved name
+  dir="/home/user/.workbuddy/binaries/node/versions"
+  version="$(sed -n '1p' "$dir/current" 2>/dev/null || true)"
+  [ -n "$version" ] || { echo "FAIL: missing managed node version"; return 1; }
+  bin="$dir/$version/bin"
+  [ -d "$bin" ] && [ ! -L "$bin" ] || {
+    echo "FAIL: managed node bin is not a real directory: $bin"
+    return 1
+  }
+  for name in node npm npx; do
+    exe="$bin/$name"
+    [ -x "$exe" ] || { echo "FAIL: managed node bin missing $name"; return 1; }
+    resolved="$(readlink -f "$exe" 2>/dev/null || true)"
+    case "$resolved" in
+      /usr/*) ;;
+      *) echo "FAIL: $name resolves outside /usr: $resolved"; return 1 ;;
+    esac
+  done
+  if [ -x /usr/bin/corepack ]; then
+    [ -x "$bin/corepack" ] || { echo "FAIL: managed node bin missing corepack"; return 1; }
+  fi
+  for name in python python3 pip pip3; do
+    if [ -e "$bin/$name" ] || [ -L "$bin/$name" ]; then
+      echo "FAIL: managed node bin exposes $name"
+      return 1
+    fi
+  done
+  "$bin/node" --version >/dev/null 2>&1 || { echo "FAIL: managed node does not run"; return 1; }
+  echo "OK: managed node bin is a curated directory with no Python interpreters"
+}
+
+workbuddy_path_precedence() {
+  local pyver nodever sim venv_real resolved prefix cmd
+  pyver="$(sed -n '1p' /home/user/.workbuddy/binaries/python/versions/current 2>/dev/null || true)"
+  nodever="$(sed -n '1p' /home/user/.workbuddy/binaries/node/versions/current 2>/dev/null || true)"
+  [ -n "$pyver" ] && [ -n "$nodever" ] || { echo "FAIL: missing managed version labels"; return 1; }
+  sim="/home/user/.workbuddy/binaries/node/versions/$nodever/bin:/home/user/.workbuddy/binaries/python/versions/$pyver/bin:/home/user/.workbuddy/binaries/node/cli-connector-packages/bin:/home/user/.workbuddy/binaries/python/envs/default/bin:/home/user/.workbuddy/external-packages/pdf-cli:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/user/venv/bin"
+  venv_real="$(readlink -f /home/user/venv)"
+  for cmd in python python3 pip; do
+    resolved="$(env PATH="$sim" sh -c "command -v $cmd" 2>/dev/null || true)"
+    case "$resolved" in
+      /home/user/.workbuddy/binaries/python/*) ;;
+      *) echo "FAIL: $cmd resolves to '$resolved', expected the managed Python path"; return 1 ;;
+    esac
+    case "$resolved" in
+      */node/versions/*) echo "FAIL: node runtime bin still shadows $cmd"; return 1 ;;
+    esac
+    if [ "$cmd" = "pip" ]; then
+      "$resolved" --version >/dev/null 2>&1 || { echo "FAIL: resolved pip does not run"; return 1; }
+    else
+      prefix="$("$resolved" -c 'import sys; print(sys.prefix)' 2>/dev/null || true)"
+      [ "$(readlink -f "$prefix" 2>/dev/null || true)" = "$venv_real" ] || {
+        echo "FAIL: PATH-resolved $cmd does not use $venv_real (prefix '$prefix')"
+        return 1
+      }
+    fi
+  done
+  for cmd in apt-get dpkg bash git cat sed; do
+    resolved="$(env PATH="$sim" sh -c "command -v $cmd" 2>/dev/null || true)"
+    case "$resolved" in
+      /usr/bin/*) ;;
+      *) echo "FAIL: $cmd resolves to '$resolved', expected /usr/bin"; return 1 ;;
+    esac
+  done
+  echo "OK: WorkBuddy PATH precedence uses the venv and leaves system tools intact"
+}
+
 check_managed_runtimes() {
-  local kind version exe managed system resolved
+  local kind version exe managed system resolved venv_real
+  venv_real="$(readlink -f /home/user/venv)"
   for kind in python node; do
     local dir="/home/user/.workbuddy/binaries/$kind/versions"
     [ -f "$dir/current" ] || { echo "FAIL: missing managed $kind version file"; return 1; }
@@ -441,11 +554,20 @@ check_managed_runtimes() {
       echo "FAIL: managed $kind is '$managed', system is '$system'"
       return 1
     }
-    resolved="$(readlink -f "$exe" 2>/dev/null || true)"
-    case "$resolved" in
-      /usr/bin/*) ;;
-      *) echo "FAIL: managed $kind does not resolve to a system binary: $resolved"; return 1 ;;
-    esac
+    if [ "$kind" = "python" ]; then
+      # venv/bin/python3 is itself a symlink into /usr/bin; check the bin dir.
+      resolved="$(readlink -f "$(dirname "$exe")" 2>/dev/null || true)"
+      case "$resolved" in
+        "$venv_real/bin") ;;
+        *) echo "FAIL: managed python bin dir resolves to '$resolved', expected '$venv_real/bin'"; return 1 ;;
+      esac
+    else
+      resolved="$(readlink -f "$exe" 2>/dev/null || true)"
+      case "$resolved" in
+        /usr/bin/*) ;;
+        *) echo "FAIL: managed node does not resolve to a system binary: $resolved"; return 1 ;;
+      esac
+    fi
     echo "OK: managed $kind $version -> $exe ($managed)"
   done
 
@@ -762,6 +884,9 @@ run_step "desktop_commands" check_desktop_commands
 run_step "workbuddy_paths" check_workbuddy_paths
 run_step "workbuddy_launch_flags" check_workbuddy_launch_flags
 run_step "managed_runtimes" check_managed_runtimes
+run_step "managed_python_uses_venv" managed_python_uses_venv
+run_step "managed_node_bin_isolated" managed_node_bin_isolated
+run_step "workbuddy_path_precedence" workbuddy_path_precedence
 run_step "sandbox_supervisor_artifacts" check_sandbox_supervisor_artifacts
 run_step "workbuddy_cli_offline" check_workbuddy_cli_offline
 run_step "workbuddy_cli_config" check_workbuddy_cli_config
