@@ -48,6 +48,32 @@ record_cmd() {
   fi
 }
 
+# Some Info-ZIP commands print a copyright line before the useful version
+# line.
+# Record the first matching line instead of blindly taking line one.
+# Usage: record_cmd_match LABEL CRITICAL CMD PATTERN [ARGS...]
+record_cmd_match() {
+  local label="$1"
+  local critical="$2"
+  local cmd="$3"
+  local pattern="$4"
+  shift 4
+  local path version
+  if path="$(command -v "$cmd" 2>/dev/null)"; then
+    version="$("$cmd" "$@" 2>&1 | grep -m1 -E -- "$pattern" | tr -d '\r' | sed -E 's/\x1B\[[0-9;]*[A-Za-z]//g' | cut -c1-240 || true)"
+    if [ -z "$version" ]; then
+      version="version unavailable"
+    fi
+    printf -- '- %s, %s, %s\n' "$label" "$version" "$path" >> "$TMP"
+  else
+    printf -- '- %s, not installed\n' "$label" >> "$TMP"
+    if [ "$critical" = "yes" ]; then
+      echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: missing critical tool '$label' ($cmd)." >&2
+      exit 1
+    fi
+  fi
+}
+
 record_dpkg() {
   local label="$1"
   local pkg="$2"
@@ -123,6 +149,8 @@ record_npm_globals() {
 for cmd in bash env cat chmod chown stat install cp diff sed grep sort tee \
            dpkg-query setpriv python3 bwrap \
            git curl wget jq rg tar xz gzip patch ssh node npm \
+           7z 7za 7zr zip unzip zipinfo funzip zipgrep zipcloak zipnote \
+           zipsplit unzipsfx \
            dbus-daemon dbus-run-session rsvg-convert firefox; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: critical command '$cmd' is missing." >&2
@@ -131,6 +159,7 @@ for cmd in bash env cat chmod chown stat install cp diff sed grep sort tee \
 done
 
 for pkg in python3 bubblewrap git curl wget jq ripgrep xz-utils patch openssh-client \
+           7zip zip unzip \
            librsvg2-2 librsvg2-common librsvg2-bin dbus dbus-x11; do
   if [ -z "$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null || true)" ]; then
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: critical package '$pkg' is missing." >&2
@@ -175,15 +204,38 @@ record_cmd "coreutils/env" yes /usr/bin/env --version
 record_cmd "coreutils/install" yes install --version
 record_cmd "coreutils/stat" yes stat --version
 record_cmd "diffutils" yes diff --version
-record_cmd "tar" yes tar --version
-record_cmd "xz" yes xz --version
-record_cmd "gzip" yes gzip --version
 record_cmd "patch" yes patch --version
 record_dpkg "coreutils" "coreutils"
 record_dpkg "diffutils" "diffutils"
+
+# ---------------------------------------------------------------------------
+# Archive tools
+# ---------------------------------------------------------------------------
+section "Archive Tools"
+record_cmd "tar" yes tar --version
+record_cmd "xz" yes xz --version
+record_cmd "gzip" yes gzip --version
+record_dpkg "tar" "tar"
 record_dpkg "xz-utils" "xz-utils"
 record_dpkg "gzip" "gzip"
-record_dpkg "tar" "tar"
+record_dpkg "7zip" "7zip"
+record_cmd "7z" yes 7z i
+record_cmd "7za" yes 7za i
+record_cmd "7zr" yes 7zr i
+record_dpkg "zip" "zip"
+record_cmd_match "zip" yes zip 'This is Zip|Zip [0-9]' -v
+record_cmd_match "zipcloak" yes zipcloak 'This is Zip|zipcloak|Info-ZIP' -v
+record_cmd_match "zipnote" yes zipnote 'This is Zip|zipnote|Info-ZIP' -v
+record_cmd_match "zipsplit" yes zipsplit 'This is Zip|zipsplit|Info-ZIP' -v
+record_dpkg "unzip" "unzip"
+record_cmd "unzip" yes unzip -v
+# zipinfo, funzip, zipgrep and unzipsfx do not expose a standalone version
+# flag; their version is the dpkg version of the unzip package recorded above.
+record_path "zipinfo" /usr/bin/zipinfo
+record_path "funzip" /usr/bin/funzip
+record_path "zipgrep" /usr/bin/zipgrep
+record_path "unzipsfx" /usr/bin/unzipsfx
+
 record_cmd "Python 3" yes python3 --version
 record_dpkg "python3" "python3"
 managed_python="/home/user/.workbuddy/binaries/python/versions/$(cat /home/user/.workbuddy/binaries/python/versions/current 2>/dev/null || true)/bin/python3"

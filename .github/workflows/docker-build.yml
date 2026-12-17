@@ -30,7 +30,7 @@ jobs:
           output: /tmp/website/index.html
 
       - name: deploy website
-        uses: JamesIves/github-pages-deploy-action@v4.8.0
+        uses: JamesIves/github-pages-deploy-action@v4.9.0
         with:
           branch: gh-pages
           folder: /tmp/website/
@@ -60,8 +60,6 @@ jobs:
           push: false
           load: true
           tags: workbuddy_plain:test
-          build-args: |
-            GITHUB_PROXY=
 
-      - name: Verify full session without CLI sandbox
+      - name: Verify full session
         run: bash "$PWD/resources/run_post_build_verification.sh" workbuddy_plain:test

@@ -11,7 +11,8 @@ echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now installing dbus et al."
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Creating dbus directory."
 mkdir -p /var/run/dbus
 
-export USER_ID="$(id -u user)"
+USER_ID="$(id -u user)"
+export USER_ID
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): User has user ID $USER_ID."
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Creating the dbus directories."

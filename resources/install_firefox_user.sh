@@ -61,7 +61,6 @@ user_pref("browser.aboutwelcome.enabled", false);
 user_pref("browser.startup.homepage_override.mstone", "ignore");
 user_pref("startup.homepage_welcome_url", "");
 user_pref("startup.homepage_welcome_url.additional", "");
-user_pref("browser.startup.homepage_override.mstone", "ignore");
 user_pref("browser.startup.page", 0);
 user_pref("browser.disableResetPrompt", true);
 
@@ -89,47 +88,58 @@ user_pref("browser.newtabpage.activity-stream.feeds.system.recommended", false);
 user_pref("browser.newtabpage.activity-stream.feeds.system.highlights", false);
 user_pref("browser.newtabpage.activity-stream.feeds.system.pocket", false);
 user_pref("browser.newtabpage.activity-stream.feeds.system.search", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.topstories", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.topsites", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.snippets", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.recommended", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.highlights", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.pocket", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.search", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.topstories", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.topsites", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.snippets", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.recommended", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.highlights", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.pocket", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.search", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.topstories", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.topsites", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.snippets", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.recommended", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.highlights", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.pocket", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.search", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.topstories", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.topsites", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.snippets", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.recommended", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.highlights", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.pocket", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.search", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.topstories", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.topsites", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.snippets", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.recommended", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.highlights", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.pocket", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.search", false);
-user_pref("browser.newtabpage.activity-stream.feeds.system.topstories", false);
 
 // Disable the "You can't use speech synthesis ..." and other banners.
 user_pref("media.webspeech.synth.dont_notify_on_error", true);
 user_pref("dom.webnotifications.enabled", false);
 user_pref("identity.fxaccounts.enabled", false);
+
+// Disable session restoration.
+user_pref("browser.sessionstore.resume_from_crash", false);
+user_pref("browser.sessionstore.resume_session_once", false);
+user_pref("browser.sessionstore.resuming_after_os_restart", false);
+user_pref("browser.sessionstore.enabled", false);
+user_pref("browser.sessionstore.restore_on_demand", false);
+user_pref("browser.sessionstore.restore_hidden_tabs", false);
+user_pref("browser.sessionstore.restore_pinned_tabs_on_demand", false);
+user_pref("browser.sessionstore.max_consecutive_crashes", 2147483647);
+
+// Disable updating.
+user_pref("app.update.auto", false);
+user_pref("app.update.enabled", false);
+user_pref("app.update.mode", 0);
+user_pref("app.update.service.enabled", false);
+user_pref("app.update.silent", false);
+user_pref("extensions.update.enabled", false);
+user_pref("browser.search.update", false);
+
+// Additional privacy.
+user_pref("privacy.clearOnShutdown.sessions", true);
+user_pref("privacy.clearHistory.browsingHistoryAndDownloads", true);
+user_pref("privacy.clearHistory.cache", true);
+user_pref("privacy.clearHistory.cookiesAndStorage", true);
+user_pref("privacy.clearHistory.formdata", true);
+user_pref("privacy.clearHistory.historyFormDataAndDownloads", true);
+user_pref("privacy.clearHistory.siteSettings", true);
+user_pref("privacy.clearOnShutdown.cache", true);
+user_pref("privacy.clearOnShutdown.cookies", true);
+user_pref("privacy.clearOnShutdown.downloads", true);
+user_pref("privacy.clearOnShutdown.formdata", true);
+user_pref("privacy.clearOnShutdown.history", true);
+user_pref("privacy.clearOnShutdown.offlineApps", true);
+user_pref("privacy.clearOnShutdown.openWindows", true);
+user_pref("privacy.clearOnShutdown.siteSettings", true);
+user_pref("privacy.clearOnShutdown_v2.browsingHistoryAndDownloads", true);
+user_pref("privacy.clearOnShutdown_v2.cache", true);
+user_pref("privacy.clearOnShutdown_v2.cookiesAndStorage", true);
+user_pref("privacy.clearOnShutdown_v2.formdata", true);
+user_pref("privacy.clearOnShutdown_v2.historyFormDataAndDownloads", true);
+user_pref("privacy.clearOnShutdown_v2.siteSettings", true);
+user_pref("privacy.clearSiteData.browsingHistoryAndDownloads", true);
+user_pref("privacy.clearSiteData.cache", true);
+user_pref("privacy.clearSiteData.cookiesAndStorage", true);
+user_pref("privacy.clearSiteData.formdata", true);
+user_pref("privacy.clearSiteData.historyFormDataAndDownloads", true);
 EOF
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Firefox ESR profile configured successfully at: '$PROFILE_PATH'."

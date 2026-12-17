@@ -49,7 +49,7 @@ docker run --name "$container" \
   -v "$inner:/tmp/verify_plain_inner.src:ro" \
   -v "$configVol:/home/user/.workbuddy" \
   -v "$workspaceVol:/home/user/WorkBuddy" \
-  -v "$sharedDir:/home/user/workbuddy-data" \
+  -v "$sharedDir:/workspace" \
   "$image" \
   /bin/bash -c 'install -m 0755 /tmp/verify_plain_inner.src /tmp/verify_plain_inner.sh && exec /usr/local/bin/start_session.sh /tmp/verify_plain_inner.sh'
 status=$?

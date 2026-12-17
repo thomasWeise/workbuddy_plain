@@ -169,12 +169,19 @@ log "Version report: $VERSION_REPORT"
 run_step "static_commands" check_commands \
   bash env cat chmod chown stat install cp diff sed grep sort tee \
   setpriv su dbus-daemon dbus-run-session capsh bwrap python3 \
-  git curl wget jq rg tar xz gzip patch ssh node npm \
+  git curl wget jq rg patch ssh node npm \
   rsvg-convert firefox
 
 run_step "required_packages" check_packages \
-  python3 bubblewrap git curl wget jq ripgrep xz-utils patch openssh-client \
+  python3 bubblewrap git curl wget jq ripgrep patch openssh-client \
   librsvg2-2 librsvg2-common librsvg2-bin dbus dbus-x11
+
+run_step "static_archive_commands" check_commands \
+  tar xz gzip 7z 7za 7zr zip unzip zipinfo funzip zipgrep \
+  zipcloak zipnote zipsplit unzipsfx
+
+run_step "required_archive_packages" check_packages \
+  tar gzip xz-utils 7zip zip unzip
 
 run_step "system_python_integrity" check_system_python_integrity
 
@@ -217,6 +224,7 @@ check_version_report() {
   local heading
   for heading in \
       "# System" \
+      "# Archive Tools" \
       "# Python Venv Packages" \
       "# Network, Text, and Repository Tools" \
       "# JavaScript" \

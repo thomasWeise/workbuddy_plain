@@ -3,7 +3,8 @@
 # Inner user-space functional verification for workbuddy_plain.
 # The WorkBuddy CLI sandbox uses the bwrap backend; in this container
 # bwrap user namespaces are unavailable, so WorkBuddy degrades to seccomp-only.
-# Every test runs as user 'user'. No build arguments are required.
+# Every test runs as user 'user'.
+# No build arguments are required.
 set -o pipefail
 set -o errtrace
 set -o nounset
@@ -175,6 +176,48 @@ check_versions() {
   done
 }
 
+check_archive_commands() {
+  local cmd path
+  for cmd in tar xz gzip \
+             7z 7za 7zr \
+             zip unzip zipinfo funzip zipgrep zipcloak zipnote zipsplit unzipsfx; do
+    if path="$(command -v "$cmd" 2>/dev/null)"; then
+      echo "OK: archive command $cmd -> $path"
+    else
+      echo "FAIL: archive command '$cmd' is missing"
+      return 1
+    fi
+  done
+}
+
+check_archive_command_versions() {
+  local cmd version pkg
+  for cmd in tar xz gzip; do
+    version="$("$cmd" --version 2>&1 | sed -n '1p' | cut -c1-200 || true)"
+    [ -n "$version" ] || version="version unavailable"
+    echo "OK: $cmd version: $version"
+  done
+  for cmd in 7z 7za 7zr; do
+    version="$("$cmd" i 2>&1 | sed -n '1p' | cut -c1-200 || true)"
+    [ -n "$version" ] || version="version unavailable"
+    echo "OK: $cmd version: $version"
+  done
+  for cmd in zip zipcloak zipnote zipsplit; do
+    version="$("$cmd" -v 2>&1 | grep -m1 -E 'This is Zip|Info-ZIP|Zip [0-9]' | cut -c1-200 || true)"
+    [ -n "$version" ] || version="version unavailable"
+    echo "OK: $cmd version: $version"
+  done
+  version="$(unzip -v 2>&1 | sed -n '1p' | cut -c1-200 || true)"
+  [ -n "$version" ] || version="version unavailable"
+  echo "OK: unzip version: $version"
+  # These unzip-package utilities have no standalone version flag.
+  pkg="$(dpkg-query -W -f='${Version}' unzip 2>/dev/null || true)"
+  [ -n "$pkg" ] || pkg="version unavailable"
+  for cmd in zipinfo funzip zipgrep unzipsfx; do
+    echo "OK: $cmd version (unzip package): $pkg"
+  done
+}
+
 test_direct_command_execution() {
   local out
   out="$(bash -c 'echo direct-command-execution-ok')"
@@ -235,8 +278,8 @@ if soft != resource.RLIM_INFINITY and soft < need:
     raise SystemExit(1)
 
 # Python's mmap module does not expose PROT_NONE, and mmap(-1, ...) with
-# explicit flags/prot fails with EBADF on some Python builds. Call
-# mmap(2) directly so the test keeps the original C semantics.
+# explicit flags/prot fails with EBADF on some Python builds.
+# Call mmap(2) directly so the test keeps the original C semantics.
 flags = mmap.MAP_PRIVATE
 flags |= getattr(mmap, "MAP_ANONYMOUS", getattr(mmap, "MAP_ANON", 0))
 flags |= getattr(mmap, "MAP_NORESERVE", 0)
@@ -304,7 +347,7 @@ server.listen(0, "127.0.0.1", () => {
   HTTP_SERVER_PID=$!
 
   ready=0
-  for i in $(seq 1 20); do
+  for _ in $(seq 1 20); do
     port="$(sed -n '1p' "$WORK/http.port" 2>/dev/null || true)"
     if [ -n "$port" ] && curl -fsS "http://127.0.0.1:$port/" -o "$WORK/curl.out" 2>/dev/null; then
       ready=1
@@ -337,7 +380,7 @@ test_jq_ripgrep() {
   echo "OK: jq and ripgrep"
 }
 
-test_archive_tools() {
+test_tar_xz_gzip_tools() {
   printf 'archive-content\n' > "$WORK/archive.txt" || return 1
   gzip -c "$WORK/archive.txt" > "$WORK/archive.gz" || return 1
   gzip -dc "$WORK/archive.gz" | grep -q 'archive-content' || { echo "FAIL: gzip"; return 1; }
@@ -349,6 +392,100 @@ test_archive_tools() {
   tar -xJf "$WORK/archive.tar.xz" -C "$WORK/tarout" || return 1
   grep -q 'archive-content' "$WORK/tarout/archive.txt" || { echo "FAIL: tar/xz"; return 1; }
   echo "OK: tar, xz, gzip"
+}
+
+test_7z_tools() {
+  local cmd archive out
+  printf '7z-content\n' > "$WORK/7z.txt" || return 1
+  for cmd in 7z 7za 7zr; do
+    archive="$WORK/${cmd}.7z"
+    out="$WORK/${cmd}-out"
+    mkdir -p "$out" || return 1
+    ( cd "$WORK" && "$cmd" a -t7z -y "${cmd}.7z" 7z.txt ) >/dev/null || {
+      echo "FAIL: $cmd archive creation"
+      return 1
+    }
+    "$cmd" l "$archive" 2>&1 | grep -q '7z.txt' || {
+      echo "FAIL: $cmd archive listing"
+      return 1
+    }
+    "$cmd" t "$archive" 2>&1 | grep -qi 'Everything is Ok' || {
+      echo "FAIL: $cmd archive integrity test"
+      return 1
+    }
+    "$cmd" x -y -o"$out" "$archive" >/dev/null || {
+      echo "FAIL: $cmd archive extraction"
+      return 1
+    }
+    grep -q '7z-content' "$out/7z.txt" || {
+      echo "FAIL: $cmd extracted content"
+      return 1
+    }
+  done
+  echo "OK: 7z, 7za, and 7zr archive create/list/test/extract"
+}
+
+test_zip_tools() {
+  local archive="$WORK/verify.zip" cloaked="$WORK/verify-cloaked.zip" out="$WORK/zipout"
+  mkdir -p "$WORK/zipsrc" "$out" || return 1
+  printf 'zip-content\n' > "$WORK/zipsrc/verify.txt" || return 1
+  ( cd "$WORK/zipsrc" && zip -q "$archive" verify.txt ) || {
+    echo "FAIL: zip archive creation"
+    return 1
+  }
+  zipinfo -1 "$archive" 2>&1 | grep -qx 'verify.txt' || {
+    echo "FAIL: zipinfo archive listing"
+    return 1
+  }
+  unzip -t "$archive" 2>&1 | grep -qi 'No errors detected' || {
+    echo "FAIL: unzip archive integrity test"
+    return 1
+  }
+  unzip -q -o "$archive" -d "$out" || {
+    echo "FAIL: unzip archive extraction"
+    return 1
+  }
+  grep -q 'zip-content' "$out/verify.txt" || {
+    echo "FAIL: unzip extracted content"
+    return 1
+  }
+  funzip "$archive" 2>/dev/null | grep -q 'zip-content' || {
+    echo "FAIL: funzip stream extraction"
+    return 1
+  }
+  zipgrep -q 'zip-content' "$archive" verify.txt || {
+    echo "FAIL: zipgrep archive search"
+    return 1
+  }
+  zipnote "$archive" 2>&1 | grep -q 'verify.txt' || {
+    echo "FAIL: zipnote archive inspection"
+    return 1
+  }
+  zipsplit -t -n 100000 "$archive" >/dev/null 2>&1 || {
+    echo "FAIL: zipsplit archive test"
+    return 1
+  }
+  cp "$archive" "$cloaked" || return 1
+  zipcloak -q -P verify-pass "$cloaked" || {
+    echo "FAIL: zipcloak archive encryption"
+    return 1
+  }
+  unzip -P verify-pass -t "$cloaked" 2>&1 | grep -qi 'No errors detected' || {
+    echo "FAIL: zipcloak encrypted archive integrity"
+    return 1
+  }
+  command -v unzipsfx >/dev/null 2>&1 || {
+    echo "FAIL: unzipsfx is missing"
+    return 1
+  }
+  echo "OK: zip, zipinfo, unzip, funzip, zipgrep, zipnote, zipsplit, zipcloak, unzipsfx"
+}
+
+test_archive_tools() {
+  test_tar_xz_gzip_tools
+  test_7z_tools
+  test_zip_tools
+  echo "OK: all archive tool functional checks"
 }
 
 test_patch() {
@@ -868,9 +1005,11 @@ run_step "app_asar_not_forcing_sandbox" check_app_asar_not_forcing_sandbox
 run_step "address_space_regression" test_address_space
 run_step "user_commands" check_commands \
   bash env cat chmod chown stat install cp diff sed grep sort tee capsh timeout python3 bwrap \
-  git curl wget jq rg tar xz gzip patch ssh node npm rsvg-convert firefox
+  git curl wget jq rg patch ssh node npm rsvg-convert firefox
+run_step "user_archive_commands" check_archive_commands
 run_step "user_command_versions" check_versions \
-  python3 bwrap git curl wget jq rg tar xz gzip firefox node npm rsvg-convert
+  python3 bwrap git curl wget jq rg firefox node npm rsvg-convert
+run_step "user_archive_command_versions" check_archive_command_versions
 run_step "core_tools_functional" test_core_tools
 run_step "git_functional" test_git
 run_step "curl_wget_functional" test_curl_wget

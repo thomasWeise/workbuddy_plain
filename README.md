@@ -2,6 +2,7 @@
 
 # A plain WorkBuddy Docker image.
 
+
 ## Table of Contents
 - [1. Introduction](#1-introduction)
 - [2. Tools Provided by this Image](#2-tools-provided-by-this-image)
@@ -34,66 +35,93 @@ Treat it as defense in depth rather than as a replacement for careful host and a
 This image is **only intended for use with [rootless Docker](https://thomasweise.github.io/posts/2026-11-17-installing-rootless-docker-on-ubuntu-in-china)** installations.
 Usage with **rootful Docker environments is unsupported and strictly discouraged.**
 
+**Before you start:**
+You need an Ubuntu Linux host with working [rootless Docker](https://thomasweise.github.io/posts/2026-11-17-installing-rootless-docker-on-ubuntu-in-china) and an X11 desktop session.
+You need a WeChat account for the WorkBuddy login.
+You need enough disk space for the image and network access for the first download and for package installation.
+
+**Typical use cases:**
+- Run the WorkBuddy desktop agent without installing its full dependency stack on the host.
+- Let WorkBuddy edit a selected host folder through `/w` while its own configuration and sessions stay in separate volumes.
+- Develop and run Python or Node.js code using the shared `venv` and `npm` prefix.
+- Use Git, Firefox, curl, wget, OpenSSH, jq, ripgrep, and archive tools from inside the container.
+- Build specialized downstream images such as `workbuddy_cs`.
+- Do not treat this image as a strong sandbox for untrusted code or as a multi-user isolation boundary.
+
 
 ## 2. Tools Provided by this Image
 Our image offers a selection of pre-installed tools.
 
 
 ### 2.1. Programming Languages
-[Python&nbsp;3](https://thomasweise.github.io/programmingWithPython) is installed in version&nbsp;3.14, with a local virtual environment in `/home/user/venv`.
+[Python&nbsp;3](https://thomasweise.github.io/programmingWithPython) is installed, with a local virtual environment in `/home/user/venv`.
 As one of the most-used programming languages, Python offers a wide range of tools for creating programs.
 You can use [virtualenv](https://virtualenv.pypa.io) to create additional isolated environments,
 [pip](https://pypi.org/project/pip) install packages, and
 [setuptools](https://setuptools.pypa.io) and [wheel](https://wheel.readthedocs.io) to build installable packages,
 
-[Node.js](https://nodejs.org) (`node`, version&nbsp;24.19) and [npm](https://www.npmjs.com) (`npm`) are available as well.
+[Node.js](https://nodejs.org) (`node`) and [npm](https://www.npmjs.com) (`npm`) are available as well.
 Use [JavaScript](https://developer.mozilla.org/en-US/docs/Web/JavaScript) with Node.js to run programs outside a browser, build command-line tools and services, execute project scripts, and install JavaScript packages from npm.
 This provides a working environment for general JavaScript and Node.js software development,
 including package management through project-local `node_modules` directories.
 Use the container's [Firefox](https://www.mozilla.org/firefox) browser if JavaScript must be tested in a browser context.
+The current image uses Python&nbsp;3.14 and Node.js&nbsp;24.19, but the exact resolved versions are recorded in `/home/user/workbuddy_plain_versions.md`.
 
 
 ### 2.2. Web
 The container's default browser is [Firefox](https://www.mozilla.org/firefox).
-Use [Git](https://git-scm.com) to clone repositories, manage source history, and inspect changes; the `mcp-server-git` server below exposes common Git operations to WorkBuddy.
+Use [Git](https://git-scm.com) to clone repositories, manage source history, and inspect changes.
+WorkBuddy can expose common Git operations to the agent through `mcp-server-git`.
 Use [curl](https://curl.se) for flexible HTTP/HTTPS requests and API calls, and [wget](https://www.gnu.org/software/wget) for straightforward recursive downloads and source archives.
 [OpenSSH](https://www.openssh.org) is installed to support secure connections.
 
 
 ### 2.3. Command Line Tools
-For compressing and uncompressing files, we have `tar`, `xz`, and `gzip`.
-For comparing text files, we have `diffutils` and with `patch`, differences can be applied to files.
+For compressing and uncompressing files, we have `tar`, `xz`, `gzip`, `7z`, `7za`, `7zr`, `zip`, and `unzip`.
+For comparing text files, `diffutils` is available, and `patch` can apply differences to files.
 SVG graphics support is provided by `librsvg`.
+Use `jq` for JSON querying and processing in shells and verifier scripts.
+Use ripgrep (`rg`) for fast recursive text search.
+The few Python packages preinstalled in `/home/user/venv` include `numpy` and `requests`.
 
 
 ## 3. Run the Image
-You can either run this image via the provided script or manually.
+You can either run this image via the [provided script](#31-run-it-via-provided-script) or [manually](#32-run-it-by-hand-from-the-shell).
+The former has several advantages.
+In [Section&nbsp;3.3](#33-sharing-files-with-workbuddy), we explain how data and files can be shared between the host computer and WorkBuddy.
 Either way, after starting the container, you can log in as described in [Section&nbsp;4.1](#41-logging-in).
 After that, you can use WorkBuddy as discussed in [Section&nbsp;4.2](#42-using-workbuddy).
+
+**Quick start:**
+
+```bash
+curl -fsSLO https://thomasweise.github.io/workbuddy_plain/workbuddy_plain_run.sh
+chmod +x workbuddy_plain_run.sh
+./workbuddy_plain_run.sh /path/to/shared/folder
+```
+
+The script downloads the image, enables X11 access, creates the shared folder if needed, and starts WorkBuddy.
 
 **Connection Issues:**
 If your internet connection is unstable, it may take a few attempts to download the image.
 The image is not small.
 The download only happens during the first launch of the image&nbsp;(or if you update it later on), though.
-Our [script-based execution](#31-run-it-via-provided-script) automatically attempts a domestic chinese mirror if the first download fails.
+Our [script-based execution](#31-run-it-via-provided-script) automatically attempts a domestic Chinese mirror if the first download fails.
 If you experience connection issues, you can combine the [script-based execution](#31-run-it-via-provided-script) with our [`tryForever.sh`](https://thomasweise.github.io/posts/2026-03-09-repeating-until-success-linux) shell script.
 
 
 ### 3.1. Run it via provided script
 Under Ubuntu Linux, you can run the container with the script [`workbuddy_plain_run.sh`](https://thomasweise.github.io/workbuddy_plain/workbuddy_plain_run.sh).
 If the container image is not yet downloaded to your machine, this script will automatically download it.
-Moreover, if the direct download from GitHub/GHCR fails, it will automatically attempt a domestic chinese mirror.
+Moreover, if the direct download from GitHub/GHCR fails, it will automatically attempt a domestic Chinese mirror.
 This script will take three optional parameters:
 
-- The directory to mount into WorkBuddy, by default `"/tmp/workbuddy"`.
+- The directory to [mount into WorkBuddy](#33-sharing-files-with-workbuddy), by default `"/tmp/workbuddy"`.
   This folder will be created if it does not exist.
   You can point this to some folder with data in it that you want to share.
   The default setting just uses a temporary folder, where nothing important should be stored.
   But you may also choose to mount a folder of a permanent nature.
-  This directory should have reading and writing permissions for the container.
-  The easiest way to do this is to `chmod 777 <directory>`.
-  The files created by WorkBuddy will initially be readable only by you.
-  You can ask it to grant read/write permissions on all files to everyone.
+  No host-side `chmod` is required; the container handles access as described in [Section&nbsp;3.3](#33-sharing-files-with-workbuddy).
 - The version of the image to run, by default `"latest"`
 - The mode of the image to use.
   By default, this uses the image [`ghcr.io/thomasweise/workbuddy_plain`](https://github.com/thomasWeise/workbuddy_plain/pkgs/container/workbuddy_plain) from the GitHub package repository.
@@ -121,7 +149,7 @@ docker run -it --rm \
   --shm-size=1g \
   -e DISPLAY=$DISPLAY \
   -v /tmp/.X11-unix:/tmp/.X11-unix \
-  -v /path/to/folder/you/want/to/mount/into/image:/home/user/workbuddy-data \
+  -v /path/to/folder/you/want/to/mount/into/image:/workspace \
   -v /etc/localtime:/etc/localtime:ro \
   -v /etc/timezone:/etc/timezone:ro \
   "ghcr.io/thomasweise/workbuddy_plain:latest"
@@ -133,8 +161,38 @@ If you move to another version of our images, that data will be lost.
 The scripts should be able to save the data.
 
 
+### 3.3. Sharing files with WorkBuddy
+The directory supplied as the first parameter to the script&mdash;or the host path used in the manual `docker run` command&mdash;is bind-mounted at `/workspace` inside the container.
+The image also provides the shortcut `/w` and the legacy `/home/user/workbuddy-data` as symlinks to `/workspace`.
+This directory is meant for exchanging files with the host.
+It is not WorkBuddy's internal session directory:
+WorkBuddy still keeps configuration under `/home/user/.workbuddy` and session workspaces under `/home/user/WorkBuddy`, which are separate named volumes in the script-based launch.
+
+To let WorkBuddy read your files, refer to absolute paths under `/workspace` (or `/w`) in your prompt.
+To make generated files appear in the mounted host folder, explicitly instruct WorkBuddy to write there, e.g., "save the result as `/w/result.txt`".
+If no path is given, WorkBuddy writes into its own session workspace under `/home/user/WorkBuddy`, and those files will not appear on the host.
+Likewise, tools that accept file paths should be given absolute `/w/...` paths when their output should be shared.
+The launcher does not change WorkBuddy's internal project directory.
+
+Permissions are handled inside the container.
+An internal filesystem watchdog script recursively grants `a+rwx` to `/workspace` and logs every path whose mode actually changes to the session output.
+It then watches for `create`, `moved_to`, `close_write`, and `attrib` events and repeats the grant for new or modified paths.
+Symbolic links are skipped so that a link inside the workspace cannot be used to change a target outside it.
+No host-side `chmod` is required, and no global `umask` is changed, so WorkBuddy's internal files keep their normal permissions.
+
+If files created later by another host user remain inaccessible, then that user's UID is probably outside the UID range mapped into the rootless container.
+The watchdog logs such failures instead of hiding them.
+In that case, create the files as the user who launched the container, adjust their ownership/permissions on the host, or use a host-side ACL for that one directory.
+
+Check the session log for `inotifywait is not installed` or `filesystem watchdog not found or not executable`: in either case, only the initial permission pass may run, or none at all.
+
+Hard links are a final edge case:
+Changing the mode of a hard-linked file inside `/workspace` also changes the same inode under any other name on the host.
+
+
 ## 4. Usage
 After you have started the container as described above, a WorkBuddy window will pop up.
+
 
 ### 4.1. Logging In
 When you start the container, you first need to log in.
@@ -180,8 +238,8 @@ For this, you should ideally have a [WeChat](https://www.wechat.com/en) account.
 Now you can use WorkBuddy.
 
 <figure>
-<img src="https://thomasweise.github.io/workbuddy_plain/images/workbuddy_example_1.png" style="width:80%;border:2px solid black;border-radius:8px" alt="Here I instruct WorkBuddy to create a simple Python file, run it, store its output in the mounted folder, and set all permissions to the generated files so that I can edit them."/>
-<figcaption>Here I instruct WorkBuddy to create a simple Python file, run it, store its output in the mounted folder, and set all permissions on the generated files so that I can edit them.</figcaption>
+<img src="https://thomasweise.github.io/workbuddy_plain/images/workbuddy_example_1.png" style="width:80%;border:2px solid black;border-radius:8px" alt="Here I instruct WorkBuddy to create a simple Python file, run it, and store its output in the mounted folder."/>
+<figcaption>Here I instruct WorkBuddy to create a simple Python file, run it, and store its output in the mounted folder.</figcaption>
 </figure>
 
 <figure>
@@ -213,8 +271,26 @@ Overall, the image is moderately safer than a native WorkBuddy installation.
 It is much safer for filesystem access and accidental damage.
 It is not a strong boundary against network or GUI-level attacks.
 
-The strongest remaining issues are [host networking](#51-host-network-namespace-sharing-high), [X11 access](#52-x11-display-access-is-deliberately-broad-high), the disabled [Electron sandbox](#53-electrons-sandbox-is-disabled-for-container-use-high), and the degraded [CLI sandbox](#54-workbuddys-cli-sandbox-degrades-to-seccomp-only-supervision-high).
-The remaining settings and trade-offs are [no session capabilities](#55-no-linux-capabilities-are-handed-to-the-session-medium), [no memory cap](#56-no-address-space-or-memory-cap-is-imposed-medium), [root startup](#57-root-startup-and-profile-preparation-are-followed-by-privilege-dropping-medium), [shared directories](#58-shared-directories-and-persistent-volumes-are-permissive-medium), [shared language environments](#59-workbuddy-uses-system-runtimes-and-user-owned-language-environments-medium), [loopback proxy bypass](#510-loopback-traffic-bypasses-workbuddys-http-proxy-low), [runtime shims](#511-runtime-shims-and-broker-files-are-part-of-the-policy-layer-low), [centralized environment](#512-image-environment-variables-are-centralized-low), [verification](#513-build-time-and-post-build-verification-guard-regressions-low), [timezone and shared memory](#514-timezone-data-and-shared-memory-are-deliberately-minimal-informational), [failed approaches](#515-failed-approaches-and-the-reasons-we-abandoned-them), and [known limitations](#516-known-tool-and-probe-limitations).
+The strongest remaining issues are
+
+- [host networking](#51-host-network-namespace-sharing-high),
+- [X11 access](#52-x11-display-access-is-deliberately-broad-high),
+- the disabled [Electron sandbox](#53-electrons-sandbox-is-disabled-for-container-use-high), and
+- the degraded [CLI sandbox](#54-workbuddys-cli-sandbox-degrades-to-seccomp-only-supervision-high).
+
+The remaining settings and trade-offs are
+
+- [no session capabilities](#55-no-linux-capabilities-are-handed-to-the-session-medium),
+- [root startup](#56-root-startup-and-profile-preparation-are-followed-by-privilege-dropping-medium),
+- [shared directories](#57-the-shared-workspace-is-made-permissive-by-a-container-side-watchdog-medium),
+- [shared language environments](#58-workbuddy-uses-system-runtimes-and-user-owned-language-environments-medium),
+- [loopback proxy bypass](#59-loopback-traffic-bypasses-workbuddys-http-proxy-low),
+- [runtime shims](#510-runtime-shims-and-broker-files-are-part-of-the-policy-layer-low),
+- [centralized environment](#511-image-environment-variables-are-centralized-low),
+- [verification](#512-build-time-and-post-build-verification-guard-regressions-low),
+- [timezone and shared memory](#513-timezone-data-and-shared-memory-are-deliberately-minimal-informational),
+- [failed approaches](#514-failed-approaches-and-the-reasons-we-abandoned-them), and
+- [known limitations](#515-known-tool-and-probe-limitations).
 
 
 ### 5.1. Host network namespace sharing (high)
@@ -312,24 +388,7 @@ The seccomp-only fallback does not require those capabilities.
 This is the central improvement over that earlier design.
 
 
-### 5.6. No address-space or memory cap is imposed (medium)
-*a) What we do.*
-We do not set `RLIMIT_AS` and do not impose a cgroup memory limit.
-The image allows large virtual address reservations and large resident allocations.
-The verifier checks that this capability remains available.
-
-*b) Security implication.*
-A single process can consume large amounts of memory and can affect host stability through the OOM killer.
-This is an accepted resource-isolation trade-off.
-
-*c) Why we do it and what the advantages are.*
-The historical 4 GiB `RLIMIT_AS` was the worst failure in this project.
-It crashed MCP servers and broke tools that reserve large address ranges.
-Removing it fixed those failures.
-Six GiB allocations and MCP tool calls now pass.
-
-
-### 5.7. Root startup and profile preparation are followed by privilege dropping (medium)
+### 5.6. Root startup and profile preparation are followed by privilege dropping (medium)
 *a) What we do.*
 The container starts as root.
 `start_session.sh` starts D-Bus and creates WorkBuddy profile directories while still root.
@@ -348,25 +407,30 @@ A root-owned parent directory causes GUI startup to abort.
 Preparing the directories before dropping privileges avoids that failure.
 
 
-### 5.8. Shared directories and persistent volumes are permissive (medium)
+### 5.7. The shared workspace is made permissive by a container-side watchdog (medium)
 *a) What we do.*
-The run scripts mount a shared host directory into `/home/user/workbuddy-data`.
-They also mount named volumes for `.workbuddy` and `WorkBuddy`.
-They create the shared directory with mode `0777` if it does not exist.
-They suggest `chmod 777` when it already exists.
+The run scripts mount the shared host directory at `/workspace` and create it if it does not exist.
+`/w` and `/home/user/workbuddy-data` are compatibility symlinks to `/workspace`.
+Before `start_session.sh` drops privileges, it starts `filesystem_watchdog.sh` as root.
+The watchdog recursively applies `a+rwx` to `/workspace`, logging each actual mode change, and then watches for `create`, `moved_to`, `close_write`, and `attrib` events to repeat the grant for later changes.
+It never follows symbolic links.
+The named volumes for `.workbuddy` and `WorkBuddy` are not touched by the watchdog.
 
 *b) Security implication.*
-Any local user who can access the shared directory may read or modify its files.
-The persistent volumes contain session data, configuration, and possibly credentials.
-They should be treated as sensitive.
+Every file and directory inside the shared workspace becomes readable, writable, and executable by any user or process that can reach that host directory.
+Ownership is not changed, and no rights are granted outside the selected tree, but this is still a broad permission grant inside that tree.
+With rootless Docker, files owned by host UIDs outside the mapped range may not be chmod-adjusted; the watchdog logs those failures.
+Hard links from the workspace to names outside it share the same inode, so changing a mode inside the workspace also affects the outside name.
+The persistent volumes remain separate but still contain configuration and session data and should be treated as sensitive.
 
 *c) Why we do it and what the advantages are.*
-This makes it simple for the container user to write to shared files.
-It avoids UID mismatches across rootful and rootless Docker.
-Prefer ownership or ACLs that grant access only to the intended host user and container UID.
+This avoids UID mismatches between the host and the container and lets both sides edit files created by the other.
+Moving the permission handling from the host script into the container removes the need for host-side `chmod`, ACL tools, or a global `umask 000`, which would have affected WorkBuddy's internal files too.
+Logging each real change makes the permission policy observable in the session output.
+If a stricter policy is desired, the watchdog can be disabled by making `/usr/local/bin/filesystem_watchdog.sh` non-executable; `start_session.sh` will log that it is unavailable.
 
 
-### 5.9. WorkBuddy uses system runtimes and user-owned language environments (medium)
+### 5.8. WorkBuddy uses system runtimes and user-owned language environments (medium)
 *a) What we do.*
 WorkBuddy's bundled Python and Node runtime trees are replaced by symlinks to synthetic roots.
 Those roots point to the apt-installed Python and Node.
@@ -388,7 +452,7 @@ Downstream images such as `workbuddy_cs` can install packages into the shared en
 Dynamic detection avoids pinning tool versions.
 
 
-### 5.10. Loopback traffic bypasses WorkBuddy's HTTP proxy (low)
+### 5.9. Loopback traffic bypasses WorkBuddy's HTTP proxy (low)
 *a) What we do.*
 The image sets `NO_PROXY` and `no_proxy` for `localhost`, `127.0.0.1`, and `::1`.
 `start_session.sh` forwards those values with defaults.
@@ -402,7 +466,7 @@ The self-test found that `curl` sent localhost requests through the proxy and re
 The loopback bypass avoids silent false success.
 
 
-### 5.11. Runtime shims and broker files are part of the policy layer (low)
+### 5.10. Runtime shims and broker files are part of the policy layer (low)
 *a) What we do.*
 WorkBuddy sets `BASH_ENV`, `PYTHONPATH`, and `NODE_OPTIONS` for runtime shims.
 `use_system_runtimes.sh` copies two missing broker files into the active shim directory.
@@ -419,7 +483,7 @@ Copying the missing broker files restores the intended vendor behavior.
 Creating the PATH directories removes dead entries.
 
 
-### 5.12. Image environment variables are centralized (low)
+### 5.11. Image environment variables are centralized (low)
 *a) What we do.*
 All image `ENV` declarations are at the top of the Dockerfile.
 `start_session.sh` uses `${VAR:-default}` for image-provided variables.
@@ -437,7 +501,7 @@ Defaults keep the script usable when a value is missing.
 Runtime detection avoids pinning package-versioned paths.
 
 
-### 5.13. Build-time and post-build verification guard regressions (low)
+### 5.12. Build-time and post-build verification guard regressions (low)
 *a) What we do.*
 The Docker build verifies commands, packages, paths, modes, capabilities, environment markers, runtime aliases, venv tooling, npm prefix, and version reporting.
 The GitHub Actions workflow repeats verification in a fresh container.
@@ -452,7 +516,7 @@ The checks catch broken launch flags, wrong file modes, missing capabilities, an
 They make build failures explicit instead of producing a broken image.
 
 
-### 5.14. Timezone data and shared memory are deliberately minimal (informational)
+### 5.13. Timezone data and shared memory are deliberately minimal (informational)
 *a) What we do.*
 The run scripts mount `/etc/localtime` and `/etc/timezone` read-only.
 They set `--shm-size=1g`.
@@ -463,10 +527,10 @@ Shared memory is scoped to the container.
 
 *c) Why we do it and what the advantages are.*
 Read-only mounts provide correct timestamps without host write access.
-A larger shared memory segment avoids GUI and browser stability problems.
+The 1 GiB shared memory segment avoids GUI and browser stability problems.
 
 
-### 5.15. Failed approaches and the reasons we abandoned them
+### 5.14. Failed approaches and the reasons we abandoned them
 We tried to make Bubblewrap work with setuid support.
 We built a special Bubblewrap version with `-Dsupport_setuid=true`.
 We installed it as `root:root 4755`.
@@ -493,7 +557,7 @@ We therefore rejected that approach.
 
 We tried to patch `app.asar` to disable the sandbox binary assignment.
 The patch was version-dependent and fragile.
-The original 4 GiB `RLIMIT_AS` problem disappear for unclear reasons, most likely due to an upstream change.
+The original 4 GiB `RLIMIT_AS` problem disappeared for unclear reasons, most likely due to an upstream change.
 The patch became obsolete and was removed.
 However, notice that the 4 GiB `RLIMIT_AS` crashed MCP servers and broke tools that reserve large address ranges.
 That was the worst failure encountered in this project.
@@ -507,7 +571,7 @@ We tried bridge networking.
 The GUI failed with `Missing X server or $DISPLAY`.
 Restoring `--network host` made the same image work.
 We therefore kept host networking as the default.
-We did not find a constant and automatically constructable replacement that preserves the GUI.
+We did not find a constant and automatically constructible replacement that preserves the GUI.
 
 We tried fixed tool version labels in scripts.
 Future Python or Node versions would have broken those paths and checks.
@@ -515,7 +579,7 @@ We replaced them with dynamic detection and `${VAR:-default}` fallbacks.
 Verifier scripts keep hard-coded expectations only where they are intentional regression guards.
 
 
-### 5.16. Known tool and probe limitations
+### 5.15. Known tool and probe limitations
 *a) What we do.*
 We keep `wget`, `curl`, the sandbox CLI, and the MCP test patterns with their upstream behavior.
 We use shorter client deadlines and progress logging for MCP probes.
@@ -550,7 +614,8 @@ It obviously does NOT apply to the WorkBuddy software, Docker itself, or anythin
 These are obviously under the copyright of their copyright holders.**
 
 All scripts here are free software: you can redistribute them and/or modify them under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-All scripts and programs here are distributed in the hope that they will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+All scripts and programs here are distributed in the hope that they will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+See the GNU General Public License for more details.
 You should have received a copy of the GNU General Public License along with them.
 If not, see <https://www.gnu.org/licenses/>.
 

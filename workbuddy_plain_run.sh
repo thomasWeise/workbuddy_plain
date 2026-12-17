@@ -8,48 +8,45 @@ set -o errtrace  # trace ERR through 'time command' and other functions
 set -o nounset   # set -u : exit the script if you try to use an uninitialized variable
 set -o errexit   # set -e : exit the script if any statement returns a non-true return value
 
+DEFAULT_SHARED_DIR="/tmp/workbuddy"
+DEFAULT_VERSION="latest"
+EXEC_MODE_LOCAL="local"
+
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): We will now run the WorkBuddy docker container."
+echo "This script has three optional parameters:"
+echo " 1. sharedDir: the path to the directory to be shared with WorkBuddy;"
+echo "               defaults to '$DEFAULT_SHARED_DIR', is created if it does not exist."
+echo " 2. version  : the version of the image to run, defaults to '$DEFAULT_VERSION'."
+echo " 3. execMode : use a local image if equal to '$EXEC_MODE_LOCAL', else uses GHCR image."
+
+sharedDir="${1:-$DEFAULT_SHARED_DIR}"
+echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Shared directory set to sharedDir='$sharedDir'."
+version="${2:-$DEFAULT_VERSION}"
+echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Using image version='$version'."
+execMode="${3:-}"
+echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Execution mode execMode='$execMode'."
+
+
+sharedDir="$(realpath "$sharedDir")"
+echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Fully resolved sharedDir='$sharedDir'."
+if [ -d "$sharedDir" ]; then
+  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Directory '$sharedDir' exists."
+else
+  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Directory '$sharedDir' does not exist, creating it."
+  mkdir -p "$sharedDir"
+fi
+echo "$(date +'%0Y-%0m-%0d %0R:%0S'): WorkBuddy's filesystem watchdog will set permissions inside the mounted workspace after startup."
+
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Enabling the shared screen."
 xhost +local:
 
-sharedDir="${1:-}"
-version="${2:-}"
-execMode="${3:-}"
-
 image="workbuddy_plain"
-if [ "$execMode" == "local" ]; then
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Using local image."
+if [ "$execMode" == "$EXEC_MODE_LOCAL" ]; then
+  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Using local image since execMode='$execMode'."
 else
   echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Using repository image."
   image="ghcr.io/thomasweise/$image"
-fi
-
-if [ -n "$version" ]; then
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Using version '$version'."
-else
-  version="latest"
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Using '$version' version."
-fi
-
-if [ -n "$sharedDir" ]; then
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Mounting provided '$sharedDir' into WorkBuddy."
-else
-  sharedDir="/tmp/workbuddy"
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Mounting directory '$sharedDir' into WorkBuddy."
-fi
-
-sharedDir="$(realpath "$sharedDir")"
-if [ -d "$sharedDir" ]; then
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Directory '$sharedDir' exists."
-  echo "Did you make sure that the container will have write permissions?"
-  echo "You could call 'chmod 777 \"$sharedDir\"' to ensure that."
-else
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Directory '$sharedDir' does not exist, creating it."
-  mkdir -p "$sharedDir"
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Setting its permissions to 777."
-  chmod 777 "$sharedDir"
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): The shared directory now is created and has full permissions."
 fi
 
 image="$image:$version"
@@ -62,7 +59,7 @@ echo "$(date +'%0Y-%0m-%0d %0R:%0S'): The WorkBuddy image we will use is '$image
 # GHCR reference, and remove every mirror reference again.
 # This keeps '$image' usable unchanged by later docker run commands and by
 # Dockerfile FROM ghcr.io/... instructions.
-if [ "$execMode" != "local" ]; then
+if [ "$execMode" != "$EXEC_MODE_LOCAL" ]; then
   mirrors="${WORKBUDDY_GHCR_MIRRORS:-ghcr.chenby.cn}"
 
   mirror_refs=""
@@ -166,7 +163,7 @@ docker run -it --rm \
   --shm-size=1g \
   -e DISPLAY=$DISPLAY \
   -v /tmp/.X11-unix:/tmp/.X11-unix \
-  -v "$sharedDir":/home/user/workbuddy-data \
+  -v "$sharedDir":/workspace \
   -v "$configVol":/home/user/.workbuddy \
   -v "$workspaceVol":/home/user/WorkBuddy \
   -v /etc/localtime:/etc/localtime:ro \

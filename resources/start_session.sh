@@ -46,12 +46,21 @@ for dir in "/home/user/.workbuddy" "/home/user/.workbuddy/app" \
 done
 chmod -R 777 "/home/user/.workbuddy/app/Crashpad"
 
-# Re-assert the runtime aliases at every start. A persisted config volume or a
-# previous WorkBuddy run can otherwise leave stale aliases pointing at the
-# bundled runtimes instead of /home/user/venv and /home/user/nodeenv.
+# Re-assert the runtime aliases at every start.
+# A persisted config volume or a previous WorkBuddy run can otherwise leave
+# stale aliases pointing at the bundled runtimes instead of /home/user/venv
+# and /home/user/nodeenv.
 if [ -r /usr/local/bin/use_system_runtimes.sh ]; then
   echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Re-applying WorkBuddy runtime preparation."
   /bin/bash /usr/local/bin/use_system_runtimes.sh
+fi
+
+if [ -x /usr/local/bin/filesystem_watchdog.sh ]; then
+  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Starting filesystem watchdog."
+  WORKSPACE_DIR="${WORKSPACE_DIR:-/workspace}" \
+    /usr/local/bin/filesystem_watchdog.sh &
+else
+  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Filesystem watchdog not found or not executable."
 fi
 
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching capability-free session with bwrap sandbox backend probe and executing '$inner'."

@@ -36,4 +36,14 @@ update-desktop-database
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Updating MIME database (2)."
 update-mime-database /usr/share/mime
 
+echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Disabling firefox update as policy."
+install -d -m 0755 /opt/firefox/distribution
+cat > /opt/firefox/distribution/policies.json <<'EOF'
+{
+  "policies": {
+    "DisableAppUpdate": true
+  }
+}
+EOF
+
 echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Done installing Firefox."

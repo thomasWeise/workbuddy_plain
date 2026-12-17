@@ -1,9 +1,6 @@
 # syntax=docker/dockerfile:1.4
 FROM ubuntu:26.10
 
-# The github proxy we are going to use.
-ARG GITHUB_PROXY="https://ghproxy.net/"
-
 # All image-level environment settings are declared here so that every build
 # step and the final container see the same values.
 # Scripts use ${VAR:-default} only to remain usable if a value is missing.
@@ -40,12 +37,14 @@ ENV GALLIUM_DRIVER=llvmpipe
 ENV MESA_LOADER_DRIVER_OVERRIDE=swrast
 
 # Here we copy the container-internal launcher scripts.
-COPY resources/start_workbuddy.sh /usr/local/bin/start_workbuddy.sh
+COPY resources/filesystem_watchdog.sh /usr/local/bin/filesystem_watchdog.sh
 COPY resources/start_session.sh /usr/local/bin/start_session.sh
+COPY resources/start_workbuddy.sh /usr/local/bin/start_workbuddy.sh
 COPY resources/use_system_runtimes.sh /usr/local/bin/use_system_runtimes.sh
 
 RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     --mount=type=bind,source=firefox.tar.xz,target=/tmp/firefox.tar.xz \
+    --mount=type=bind,source=resources/dedupe_hardlink.sh,target=/tmp/dedupe_hardlink.sh \
     --mount=type=bind,source=resources/install_dbus.sh,target=/tmp/install_dbus.sh \
     --mount=type=bind,source=resources/install_firefox_root.sh,target=/tmp/install_firefox_root.sh \
     --mount=type=bind,source=resources/install_firefox_user.sh,target=/tmp/install_firefox_user.sh \
@@ -63,6 +62,8 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     apt-get -y --with-new-pkgs --no-install-recommends upgrade &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now installing all packages required for WorkBuddy." &&\
 	apt-get install -y --fix-missing --no-install-recommends \
+        7zip \
+        acl \
         adwaita-icon-theme \
         adwaita-icon-theme-full \
         bubblewrap \
@@ -83,6 +84,7 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
         fonts-noto-cjk \
 		fuse \
         hicolor-icon-theme \
+        inotify-tools \
         jq \
 		libasound2t64 \
         libatk1.0-0 \
@@ -122,6 +124,7 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
         python3-venv \
         ripgrep \
         shared-mime-info \
+        unzip \
         wget \
         x11-xserver-utils \
         x11-utils \
@@ -129,9 +132,11 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
         xdg-desktop-portal \
         xdg-desktop-portal-gtk \
 		xdg-utils \
-        xz-utils &&\
+        xz-utils \
+        zip &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Cleaning apt caches." &&\
     apt-get -y clean &&\
+    rm -rf /var/lib/apt/lists/* &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Deleting useless cached files." &&\
 	rm -rf /var/cache/apt/archives/ &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now updating fonts cache, so that WorkBuddy finds the Chinese fonts." &&\
@@ -151,11 +156,16 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Invoking dbus installer." &&\
     /bin/bash /tmp/install_dbus.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Making start scripts executable." &&\
-    chmod +x /usr/local/bin/start_workbuddy.sh &&\
+    chmod +x /usr/local/bin/filesystem_watchdog.sh &&\
     chmod +x /usr/local/bin/start_session.sh &&\
+    chmod +x /usr/local/bin/start_workbuddy.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Setting up Firefox for user account." &&\
     su user -c "/bin/bash /tmp/install_firefox_user.sh" &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Collecting all versions." &&\
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Done with the software installation. Now creating workspace directory." &&\
+    install -d -m 0777 /workspace &&\
+    ln -sfnT /workspace /w &&\
+    ln -sfnT /workspace /home/user/workbuddy-data &&\
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Done with the image setup, now recording versions and running tests." &&\
     su user -c "/bin/bash /tmp/record_versions.sh" &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now dumping all versions of all installed tools." &&\
     cat /home/user/workbuddy_plain_versions.md &&\
@@ -165,3 +175,6 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
 
 
 CMD [ "/usr/local/bin/start_session.sh" ]
+
+# Set the working directory to the shared workbuddy workspace.
+WORKDIR /workspace
