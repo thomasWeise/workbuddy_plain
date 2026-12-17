@@ -94,7 +94,7 @@ user_pref("media.webspeech.synth.dont_notify_on_error", true);
 user_pref("dom.webnotifications.enabled", false);
 user_pref("identity.fxaccounts.enabled", false);
 
-// Disable session restoration.
+// Session control an disable session restoration.
 user_pref("browser.sessionstore.resume_from_crash", false);
 user_pref("browser.sessionstore.resume_session_once", false);
 user_pref("browser.sessionstore.resuming_after_os_restart", false);
@@ -103,6 +103,12 @@ user_pref("browser.sessionstore.restore_on_demand", false);
 user_pref("browser.sessionstore.restore_hidden_tabs", false);
 user_pref("browser.sessionstore.restore_pinned_tabs_on_demand", false);
 user_pref("browser.sessionstore.max_consecutive_crashes", 2147483647);
+user_pref("browser.sessionstore.newTabOnRestore", false);
+user_pref("browser.sessionstore.newTabOnRestore.showSetting", false);
+user_pref("browser.showQuitWarning", false);
+user_pref("browser.sessionstore.warnOnQuit", false);
+user_pref("browser.startup.couldRestoreSession.count", -1);
+user_pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features", false);
 
 // Disable updating.
 user_pref("app.update.auto", false);
