@@ -17,6 +17,7 @@
 This is a plain [Docker](https://www.docker.com) image of the [WorkBuddy](https://www.workbuddy.cn) agent based on [Ubuntu](https://ubuntu.com) [Linux](https://thomasweise.github.io/tags/linux).
 You can find the image at [`ghcr.io/thomasweise/workbuddy_plain`](https://github.com/thomasWeise/workbuddy_plain/pkgs/container/workbuddy_plain).
 More is explained in this [blog post](https://thomasweise.github.io/posts/2026-11-30-workbuddy-docker-containers).
+*[Jump to "quick start"](#3-run-the-image).*
 
 **This project is not affiliated with or supported by Tencent or WorkBuddy.
 This is an unofficial Docker image.
@@ -42,7 +43,7 @@ You need enough disk space for the image and network access for the first downlo
 
 **Typical use cases:**
 - Run the WorkBuddy desktop agent without installing its full dependency stack on the host.
-- Let WorkBuddy edit a selected host folder through `/w` while its own configuration and sessions stay in separate volumes.
+- Let WorkBuddy edit a [selected host folder through `/w`](#33-sharing-files-with-workbuddy) while its own configuration and sessions stay in separate volumes.
 - Develop and run Python or Node.js code using the shared `venv` and `npm` prefix.
 - Use Git, Firefox, curl, wget, OpenSSH, jq, ripgrep, and archive tools from inside the container.
 - Build specialized downstream images such as `workbuddy_cs`.
@@ -101,6 +102,10 @@ chmod +x workbuddy_plain_run.sh
 ```
 
 The script downloads the image, enables X11 access, creates the shared folder if needed, and starts WorkBuddy.
+Replace `/path/to/shared/folder` with the host folder that you want to share with WorkBuddy.
+This [host folder is mounted](/workbuddy_cs/#33-sharing-files-with-workbuddy) at `/workspace` inside the container.
+The shortcut `/w` points to the same place.
+WorkBuddy keeps its own configuration and sessions in separate named volumes, so use `/workspace` or `/w` when you want a file to appear on the host.
 
 **Connection Issues:**
 If your internet connection is unstable, it may take a few attempts to download the image.
@@ -147,7 +152,7 @@ docker run -it --rm \
   --name workbuddy_plain \
   --network host \
   --shm-size=1g \
-  -e DISPLAY=$DISPLAY \
+  -e DISPLAY="$DISPLAY" \
   -v /tmp/.X11-unix:/tmp/.X11-unix \
   -v /path/to/folder/you/want/to/mount/into/image:/workspace \
   -v /etc/localtime:/etc/localtime:ro \
