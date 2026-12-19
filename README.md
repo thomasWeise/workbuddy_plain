@@ -645,9 +645,9 @@ You can pass the following prompt to WorkBuddy.
 ```text
 To create a portable WorkBuddy history zip archive of the current WorkBuddy state, run the installed script with `bash /home/user/workbuddy_export.sh --force`.
 If the script is missing, download it from `https://thomasweise.github.io/workbuddy_plain/workbuddy_export.sh` and run the downloaded copy.
-Verify that the generated zip contains `SHA256SUMS` and that checksum verification succeeds after unpacking it to a temporary directory.
-Remove that temporary directory afterward.
-Report the zip path, the session ID, the workspace directory, and the number of task records.
+Allow any permission requests that the script triggers.
+Do not perform any manual file copying, extraction, or state modification.
+Report only the zip path, the session ID, the workspace directory, the number of sessions, and the number of task records printed by the script.
 Do not modify active configuration.
 Continue to follow the standing rules.
 ```

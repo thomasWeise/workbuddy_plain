@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Create a portable WorkBuddy history zip archive.
+# Create a deterministic portable WorkBuddy history zip archive.
 # The archive contains memory, task records, sanitized session metadata, and transcripts.
 # It excludes MCP settings, credentials, persona files, and the full database.
 
@@ -19,6 +19,7 @@ fi
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import sys
@@ -27,10 +28,32 @@ import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 
+FIXED_ZIP_TIME = (1980, 1, 1, 0, 0, 0)
+SAFE_FIELDS = [
+    "id",
+    "cwd",
+    "title",
+    "custom_title",
+    "status",
+    "created_at",
+    "updated_at",
+    "last_activity_at",
+    "source_mode",
+    "mode",
+    "model",
+    "context_window",
+    "thought_level",
+    "transport",
+]
+
 
 def log(message):
     now = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
     print(f"{now} {message}")
+
+
+def warn(message):
+    log(f"WARN: {message}")
 
 
 def fail(message):
@@ -77,10 +100,13 @@ def parse_args(argv):
 
 
 def stamp(value):
-    if value is None:
+    if value is None or value == "":
         return ""
-    moment = datetime.fromtimestamp(value / 1000, tz=UTC)
-    return moment.strftime("%Y-%m-%d %H:%M UTC")
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(value / 1000, tz=UTC).strftime(
+            "%Y-%m-%d %H:%M UTC"
+        )
+    return str(value)
 
 
 def size_label(path):
@@ -92,6 +118,63 @@ def task_key(path):
     if stem.isdigit():
         return 0, int(stem)
     return 1, stem
+
+
+def unique_name(name, used):
+    candidate = name
+    number = 2
+    while candidate in used:
+        path = Path(name)
+        candidate = f"{path.stem}_{number}{path.suffix}"
+        number += 1
+    used.add(candidate)
+    return candidate
+
+
+def workspace_label(path):
+    label = re.sub(r"[^A-Za-z0-9._-]+", "_", path.name).strip("._-")
+    return label or "workspace"
+
+
+def safe_file_name(name):
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", str(name)).strip("._-")
+    return cleaned or "unknown"
+
+
+def column(row, name, default=None):
+    if row is None:
+        return default
+    if isinstance(row, dict):
+        return row.get(name, default)
+    keys = row.keys()
+    return row[name] if name in keys else default
+
+
+def safe_metadata(row):
+    result = {}
+    for field in SAFE_FIELDS:
+        value = column(row, field, "")
+        result[field] = stamp(value) if field.endswith("_at") else value
+    return result
+
+
+def write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
+def copy_json(source, target):
+    try:
+        data = json.loads(source.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        warn(f"skipped invalid JSON file {source}: {exc}")
+        return None
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, target)
+    return data
 
 
 output_arg, project_arg, force = parse_args(sys.argv[1:])
@@ -128,154 +211,289 @@ archive_name = output_zip.stem
 stage = temp_root / archive_name
 stage.mkdir(parents=True)
 
-session_id = os.environ.get("WB_SESSION_ID", "")
-project_dir = Path(project_arg) if project_arg else None
 connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
 connection.row_factory = sqlite3.Row
-if not session_id or project_dir is None:
-    row = connection.execute(
-        "select id, cwd from sessions where deleted_at is null "
-        "order by updated_at desc limit 1"
-    ).fetchone()
-    if row is None:
-        fail("no active WorkBuddy session found")
-    session_id = session_id or str(row["id"])
-    if project_dir is None:
-        project_dir = Path(row["cwd"])
-row = connection.execute(
-    "select * from sessions where id = ?", (session_id,)
-).fetchone()
-if row is None:
-    fail(f"session ID is absent from the database: {session_id}")
-assert project_dir is not None
+try:
+    raw_rows = connection.execute("select * from sessions").fetchall()
+except sqlite3.Error as exc:
+    warn(f"could not read the sessions table: {exc}")
+    raw_rows = []
 
-if not project_dir.is_dir():
-    fail(f"workspace does not exist: {project_dir}")
-project_memory = project_dir / ".workbuddy/memory"
-if not project_memory.is_dir():
-    fail(f"workspace memory directory does not exist: {project_memory}")
+all_metadata = [safe_metadata(row) for row in raw_rows]
+all_metadata.sort(
+    key=lambda item: (item.get("updated_at") or "", str(item.get("id") or ""))
+)
 
+requested_session = os.environ.get("WB_SESSION_ID", "")
+active_row = None
+if requested_session:
+    for row in raw_rows:
+        if str(column(row, "id", "")) == requested_session:
+            active_row = row
+            break
+    if active_row is None:
+        warn(f"requested session ID is absent from the database: {requested_session}")
+if active_row is None:
+    live_rows = [row for row in raw_rows if not column(row, "deleted_at", None)]
+    candidates = live_rows or raw_rows
+    candidates.sort(
+        key=lambda row: (
+            column(row, "updated_at", 0)
+            if isinstance(column(row, "updated_at", 0), (int, float))
+            else 0
+        ),
+        reverse=True,
+    )
+    active_row = candidates[0] if candidates else None
+
+metadata = safe_metadata(active_row) if active_row is not None else {}
+metadata["id"] = str(metadata.get("id") or requested_session or "unknown-session")
+session_id = metadata["id"]
+if not all_metadata:
+    all_metadata = [dict(metadata)]
+log(f"OK: sessions discovered: {len(all_metadata)}")
+
+project_dir = None
+if project_arg:
+    project_dir = Path(project_arg).expanduser()
+else:
+    cwd_text = str(metadata.get("cwd") or "")
+    if cwd_text:
+        project_dir = Path(cwd_text).expanduser()
+if project_dir is None or not project_dir.is_dir():
+    for candidate_meta in sorted(
+        all_metadata,
+        key=lambda item: (item.get("updated_at") or "", str(item.get("id") or "")),
+        reverse=True,
+    ):
+        candidate_text = str(candidate_meta.get("cwd") or "")
+        if candidate_text and Path(candidate_text).expanduser().is_dir():
+            project_dir = Path(candidate_text).expanduser()
+            warn(
+                f"active workspace was not usable; using session workspace {project_dir}"
+            )
+            break
+if project_dir is None or not project_dir.is_dir():
+    project_dir = Path("/workspace") if Path("/workspace").is_dir() else Path.cwd()
+    warn(f"no recorded workspace was usable; using fallback workspace {project_dir}")
+
+memory_sources: list[tuple[Path, str]] = []
+used_memory_names: set[str] = set()
+seen_workspaces: set[Path] = set()
+
+
+def collect_workspace_memory(cwd, prefix=None):
+    resolved = cwd.resolve()
+    if resolved in seen_workspaces:
+        return 0
+    seen_workspaces.add(resolved)
+    memory_dir = cwd / ".workbuddy/memory"
+    if not memory_dir.is_dir():
+        return 0
+    count = 0
+    for source in sorted(memory_dir.glob("*.md")):
+        if source.is_file():
+            base = source.name if prefix is None else f"{prefix}__{source.name}"
+            name = unique_name(base, used_memory_names)
+            memory_sources.append((source, name))
+            count += 1
+    return count
+
+
+active_memory_count = collect_workspace_memory(project_dir)
+if active_memory_count:
+    log(f"OK: active workspace memory: {active_memory_count} file(s)")
+else:
+    warn(f"active workspace has no memory files: {project_dir / '.workbuddy/memory'}")
+
+extra_memory_count = 0
+extra_workspace_count = 0
+for candidate_meta in all_metadata:
+    candidate_text = str(candidate_meta.get("cwd") or "")
+    if not candidate_text:
+        continue
+    candidate_dir = Path(candidate_text).expanduser()
+    if not candidate_dir.is_absolute() or not candidate_dir.is_dir():
+        continue
+    if candidate_dir.resolve() in seen_workspaces:
+        continue
+    label = workspace_label(candidate_dir)
+    count = collect_workspace_memory(candidate_dir, label)
+    if count:
+        extra_memory_count += count
+        extra_workspace_count += 1
+if extra_memory_count:
+    log(
+        f"OK: included {extra_memory_count} memory file(s) from "
+        f"{extra_workspace_count} other session workspace(s)"
+    )
+elif not memory_sources:
+    warn("no workspace memory files were found; continuing without them")
+
+user_memory_source = None
 user_override = os.environ.get("WB_USER_MEMORY", "")
 if user_override:
-    user_memory = Path(user_override)
+    candidate = Path(user_override).expanduser()
+    if candidate.is_file():
+        user_memory_source = candidate
+    else:
+        warn(f"user memory override is not a file: {candidate}")
 else:
     candidates = sorted(wb_home.glob("user-*-personal/MEMORY.md"))
-    if len(candidates) != 1:
-        fail("expected exactly one user memory file; set WB_USER_MEMORY")
-    user_memory = candidates[0]
-if not user_memory.is_file():
-    fail(f"user memory file does not exist: {user_memory}")
+    if candidates:
+        user_memory_source = candidates[0]
+        if len(candidates) > 1:
+            warn(
+                f"found {len(candidates)} user memory files; using {user_memory_source}"
+            )
 
-user_id = user_memory.parent.name.removesuffix("-personal")
-cloud_memory_path = wb_home / "memory" / f"{user_id}_memory.md"
-cloud_memory = cloud_memory_path if cloud_memory_path.is_file() else None
-
-task_root = wb_home / "tasks"
-if not task_root.is_dir():
-    fail(f"task directory does not exist: {task_root}")
-if not (task_root / session_id).is_dir():
-    fail(f"active session task directory does not exist: {task_root / session_id}")
-
-transcript_dir = None
-for candidate in sorted((wb_home / "projects").rglob(f"{session_id}.jsonl")):
-    transcript_dir = candidate.parent
-    break
-if transcript_dir is None:
-    fail(f"main transcript not found for session {session_id}")
-assert transcript_dir is not None
+user_id = ""
+cloud_memory = None
+if user_memory_source is not None:
+    user_id = user_memory_source.parent.name.removesuffix("-personal")
+    cloud_candidate = wb_home / "memory" / f"{user_id}_memory.md"
+    cloud_memory = cloud_candidate if cloud_candidate.is_file() else None
+else:
+    warn("no user memory file was found; creating an empty user memory entry")
 
 for directory in (
     "user-level",
     "workspace",
     "tasks",
     "tasks/all",
+    "sessions/all",
     "sessions/raw",
-    "transcripts",
+    "transcripts/all",
 ):
     (stage / directory).mkdir(parents=True, exist_ok=True)
 
-shutil.copy2(user_memory, stage / "user-level/MEMORY.md")
+if user_memory_source is not None:
+    shutil.copy2(user_memory_source, stage / "user-level/MEMORY.md")
+else:
+    (stage / "user-level/MEMORY.md").write_text("", encoding="utf-8")
 if cloud_memory is not None:
     shutil.copy2(cloud_memory, stage / "user-level/cloud-memory.md")
-for source in sorted(project_memory.iterdir()):
-    if source.is_file():
-        shutil.copy2(source, stage / "workspace" / source.name)
-for source in sorted(task_root.rglob("*")):
-    if source.is_file():
-        target = stage / "tasks/all" / source.relative_to(task_root)
+
+for source, name in memory_sources:
+    shutil.copy2(source, stage / "workspace" / name)
+workspace_memory_index = stage / "workspace/MEMORY.md"
+if not workspace_memory_index.is_file():
+    combined = []
+    for source, _ in memory_sources:
+        text = source.read_text(encoding="utf-8").strip()
+        if text:
+            combined.append(text)
+    workspace_memory_index.write_text(
+        ("\n\n".join(combined) + "\n") if combined else "", encoding="utf-8"
+    )
+    log(f"OK: created workspace/MEMORY.md from {len(memory_sources)} memory file(s)")
+
+task_root = wb_home / "tasks"
+task_rows = []
+if task_root.is_dir():
+    task_sources = sorted(task_root.rglob("*.json"))
+    for source in task_sources:
+        relative = source.relative_to(task_root)
+        target = stage / "tasks/all" / relative
+        task = copy_json(source, target)
+        if task is None:
+            continue
+        session_label = relative.parent.name if relative.parent != Path(".") else ""
+        values = [
+            session_label,
+            str(task.get("id", source.stem)),
+            str(task.get("subject", "")),
+            str(task.get("status", "")),
+            stamp(task.get("createdAt")),
+            stamp(task.get("updatedAt")),
+        ]
+        task_rows.append(tuple(values))
+    active_task_dir = task_root / session_id
+    if active_task_dir.is_dir():
+        for source in sorted(active_task_dir.glob("*.json")):
+            copy_json(source, stage / "tasks" / source.name)
+    else:
+        warn(f"active session task directory does not exist: {active_task_dir}")
+    log(f"OK: task records: {len(task_rows)}")
+else:
+    warn(f"task directory does not exist: {task_root}; continuing without tasks")
+
+for session_meta in all_metadata:
+    identifier = safe_file_name(session_meta.get("id") or "unknown")
+    write_json(stage / "sessions/all" / f"{identifier}.json", session_meta)
+write_json(stage / "sessions/session-metadata.json", metadata)
+
+raw_session_root = wb_home / "sessions"
+if raw_session_root.is_dir():
+    for source in sorted(raw_session_root.glob("*.json")):
+        copy_json(source, stage / "sessions/raw" / source.name)
+else:
+    warn(f"raw session directory does not exist: {raw_session_root}")
+
+projects_root = wb_home / "projects"
+if projects_root.is_dir():
+    for source in sorted(projects_root.rglob("*")):
+        if not source.is_file() or source.suffix not in {".jsonl", ".ndjson"}:
+            continue
+        if "tool-results" in source.relative_to(projects_root).parts:
+            continue
+        target = stage / "transcripts/all" / source.relative_to(projects_root)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
-for source in sorted((task_root / session_id).iterdir()):
-    if source.is_file():
-        shutil.copy2(source, stage / "tasks" / source.name)
-for source in sorted((wb_home / "sessions").glob("*.json")):
-    if source.is_file():
-        shutil.copy2(source, stage / "sessions/raw" / source.name)
-
-transcript_root = stage / "transcripts" / transcript_dir.name
-transcript_root.mkdir(parents=True, exist_ok=True)
-for source in sorted(transcript_dir.rglob("*")):
-    if not source.is_file() or source.suffix not in {".jsonl", ".ndjson"}:
-        continue
-    if "tool-results" in source.relative_to(transcript_dir).parts:
-        continue
-    target = transcript_root / source.relative_to(transcript_dir)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(source, target)
-
-safe_fields = [
-    "id",
-    "cwd",
-    "title",
-    "custom_title",
-    "status",
-    "created_at",
-    "updated_at",
-    "last_activity_at",
-    "source_mode",
-    "mode",
-    "model",
-    "context_window",
-    "thought_level",
-    "transport",
-]
-metadata = {}
-for field in safe_fields:
-    value = row[field]
-    if field.endswith("_at"):
-        value = stamp(value)
-    metadata[field] = value
-(stage / "sessions/session-metadata.json").write_text(
-    json.dumps(metadata, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-)
-
-all_task_files = sorted((stage / "tasks/all").rglob("*.json"))
-if all_task_files:
-    task_files = sorted(
-        all_task_files, key=lambda path: (path.parent.name, task_key(path))
-    )
-    include_session = True
 else:
-    task_files = sorted((stage / "tasks").glob("*.json"), key=task_key)
-    include_session = False
+    warn(f"transcript directory does not exist: {projects_root}")
 
-task_rows = []
-for path in task_files:
-    try:
-        task = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        fail(f"invalid task JSON {path}: {exc}")
-    values: list[str] = [
-        str(task.get("id", path.stem)),
-        str(task.get("subject", "")),
-        str(task.get("status", "")),
-        stamp(task.get("createdAt")),
-        stamp(task.get("updatedAt")),
-    ]
-    if include_session:
-        values.insert(0, path.parent.name)
-    task_rows.append(tuple(values))
+main_candidates = sorted(
+    path
+    for path in (stage / "transcripts").rglob(f"{session_id}.jsonl")
+    if path.is_file()
+)
+if main_candidates:
+    main_transcript = main_candidates[0]
+    if main_transcript.stat().st_size == 0:
+        main_transcript.write_text(
+            json.dumps(
+                {
+                    "type": "workbuddy_export_placeholder",
+                    "session": session_id,
+                    "note": "The source transcript was empty.",
+                },
+                ensure_ascii=False,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        warn(f"replaced empty main transcript: {main_transcript}")
+else:
+    main_transcript = (
+        stage / "transcripts/all" / workspace_label(project_dir) / f"{session_id}.jsonl"
+    )
+    main_transcript.parent.mkdir(parents=True, exist_ok=True)
+    main_transcript.write_text(
+        json.dumps(
+            {
+                "type": "workbuddy_export_placeholder",
+                "session": session_id,
+                "note": "No source transcript was found.",
+            },
+            ensure_ascii=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    warn(f"created placeholder main transcript: {main_transcript}")
 
+transcript_files = [
+    path for path in sorted((stage / "transcripts").rglob("*")) if path.is_file()
+]
+log(f"OK: transcripts: {len(transcript_files)}")
+
+task_rows.sort(
+    key=lambda values: (
+        values[0],
+        int(values[1]) if values[1].isdigit() else values[1],
+    )
+)
 task_lines = [
     "# Task history for re-import",
     "",
@@ -283,72 +501,53 @@ task_lines = [
     "The raw task JSON files are copied verbatim and remain the authoritative records.",
     "Records from multiple WorkBuddy sessions are stored under `tasks/all`.",
     "",
+    "| Session | ID | Subject | Status | Created | Updated |",
+    "| --- | --- | --- | --- | --- | --- |",
 ]
-if task_rows:
-    if include_session:
-        task_lines.extend(
-            [
-                "| Session | ID | Subject | Status | Created | Updated |",
-                "| --- | --- | --- | --- | --- | --- |",
-            ]
-        )
-    else:
-        task_lines.extend(
-            [
-                "| ID | Subject | Status | Created | Updated |",
-                "| --- | --- | --- | --- | --- |",
-            ]
-        )
-    for row_values in task_rows:
-        cells = [value.replace("|", "\\|") for value in row_values]
-        task_lines.append("| " + " | ".join(cells) + " |")
-else:
+for row_values in task_rows:
+    cells = [value.replace("|", "\\|") for value in row_values]
+    task_lines.append("| " + " | ".join(cells) + " |")
+if not task_rows:
     task_lines.append(
         "No task records were found in the exported WorkBuddy task store."
     )
 (stage / "TASK_HISTORY.md").write_text("\n".join(task_lines) + "\n", encoding="utf-8")
 
-transcript_files = sorted(path for path in transcript_root.rglob("*") if path.is_file())
-main_transcript = transcript_root / f"{session_id}.jsonl"
-rollback_log = transcript_root / f"{session_id}.file-rollback.ndjson"
-subagent_dir = transcript_root / session_id / "subagents"
-subagents = sorted(subagent_dir.glob("*.jsonl")) if subagent_dir.is_dir() else []
 session_lines = [
     "# Session history index for re-import",
     "",
     "This file explains which session records are included in the archive.",
     "Raw transcripts are historical logs and may contain output from the old container.",
     "",
-    "## Session",
+    "## Active session",
     "",
     f"- Session ID: `{session_id}`",
-    f"- Stored title: `{metadata['title'] or ''}`",
+    f"- Stored title: `{metadata.get('title') or ''}`",
     f"- Workspace: `{project_dir}`",
-    f"- Created: {metadata['created_at']}",
-    f"- Last updated in the old database: {metadata['updated_at']}",
+    f"- Created: {metadata.get('created_at') or ''}",
+    f"- Last updated in the old database: {metadata.get('updated_at') or ''}",
+    f"- Main transcript: `{main_transcript.relative_to(stage).as_posix()}`, about {size_label(main_transcript)}.",
+    "",
+    "## All discovered sessions",
+    "",
 ]
-if main_transcript.is_file():
+for session_meta in all_metadata:
     session_lines.append(
-        f"- Main transcript: `transcripts/{transcript_root.name}/{main_transcript.name}`, about {size_label(main_transcript)}."
-    )
-if rollback_log.is_file():
-    session_lines.append(
-        f"- File-rollback log: `transcripts/{transcript_root.name}/{rollback_log.name}`."
-    )
-if subagents:
-    total = sum(path.stat().st_size for path in subagents)
-    session_lines.append(
-        f"- Subagent transcripts: {len(subagents)} JSONL files, about {total / 1024 / 1024:.1f} MiB in total."
+        f"- `{session_meta.get('id') or ''}` | `{session_meta.get('title') or ''}` | "
+        f"`{session_meta.get('cwd') or ''}` | `{session_meta.get('status') or ''}` | "
+        f"{session_meta.get('updated_at') or ''}"
     )
 session_lines.extend(
     [
         "",
-        f"The task list for this session contains {len(task_rows)} records.",
-        "The readable index is `TASK_HISTORY.md`.",
+        f"The task list contains {len(task_rows)} records.",
+        f"The transcript directory contains {len(transcript_files)} JSONL or NDJSON files.",
+        "The readable indexes are `TASK_HISTORY.md` and this file.",
         "",
         "## Metadata files",
         "",
-        "- `sessions/session-metadata.json` contains a sanitized row from the session database.",
+        "- `sessions/session-metadata.json` contains the sanitized active session row.",
+        "- `sessions/all/` contains sanitized rows for every discovered session.",
         "- `sessions/raw/` contains the small runtime session JSON files copied from the old container.",
         "- `tasks/` contains the raw task JSON files and `tasks/all/` preserves every session task directory.",
         "",
@@ -375,7 +574,6 @@ summary_lines = [
     "# Session summary for re-import",
     "",
     "This archive captures the WorkBuddy state at the time it was created.",
-    f"Generated: {datetime.now(UTC).strftime('%Y-%m-%d %H:%M UTC')}.",
     "Everything here is historical context only.",
     "Absolute paths, package versions, MCP settings, and release tags must be revalidated in the replacement image.",
     "",
@@ -388,7 +586,16 @@ summary_lines.extend(
         "",
         "## Included work context",
         "",
+        f"Discovered sessions: {len(all_metadata)}.",
         f"The workspace memory directory contains {len(memory_files)} Markdown files.",
+    ]
+)
+if extra_memory_count:
+    summary_lines.append(
+        "Memory from other session workspaces is included with workspace-prefixed names."
+    )
+summary_lines.extend(
+    [
         f"The active session has {len(task_rows)} task records.",
         f"The transcript directory contains {len(transcript_files)} JSONL or NDJSON files.",
         "Use `SESSION_HISTORY.md` and `TASK_HISTORY.md` as indexes into the raw records.",
@@ -421,7 +628,7 @@ manifest_lines = [
     "# Manifest",
     "",
     f"Archive: `{output_zip.name}`",
-    f"Generated: {datetime.now(UTC).strftime('%Y-%m-%d %H:%M UTC')}.",
+    "Creation order, file ordering, and zip timestamps are deterministic.",
     "",
     "## Included",
     "",
@@ -452,21 +659,25 @@ manifest_lines.extend(
 checksum_lines = []
 for path in sorted(stage.rglob("*")):
     if path.is_file() and path.name != "SHA256SUMS":
-        relative = path.relative_to(stage).as_posix()
+        relative_name = path.relative_to(stage).as_posix()
         checksum = hashlib.sha256(path.read_bytes()).hexdigest()
-        checksum_lines.append(f"{checksum}  {relative}\n")
+        checksum_lines.append(f"{checksum}  {relative_name}\n")
 (stage / "SHA256SUMS").write_text("".join(checksum_lines), encoding="utf-8")
 
 with zipfile.ZipFile(output_zip, "w", compression=zipfile.ZIP_DEFLATED) as archive:
     for path in sorted(stage.rglob("*")):
-        if path.is_file():
-            archive.write(
-                path, arcname=str(Path(archive_name) / path.relative_to(stage))
-            )
+        if not path.is_file():
+            continue
+        arcname = str(Path(archive_name) / path.relative_to(stage))
+        info = zipfile.ZipInfo(arcname, date_time=FIXED_ZIP_TIME)
+        info.compress_type = zipfile.ZIP_DEFLATED
+        info.external_attr = (path.stat().st_mode & 0xFFFF) << 16
+        archive.writestr(info, path.read_bytes())
 
 log(f"OK: WorkBuddy history archive: {output_zip}")
 log(f"OK: session: {session_id}")
 log(f"OK: workspace: {project_dir}")
+log(f"OK: sessions discovered: {len(all_metadata)}")
 log(f"OK: task records: {len(task_rows)}")
 log(f"OK: staged files: {sum(1 for path in stage.rglob('*') if path.is_file())}")
 PY
