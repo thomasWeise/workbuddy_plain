@@ -51,6 +51,8 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     --mount=type=bind,source=resources/install_workbuddy.sh,target=/tmp/install_workbuddy.sh \
     --mount=type=bind,source=resources/record_versions.sh,target=/tmp/record_versions.sh \
     --mount=type=bind,source=resources/use_system_runtimes.sh,target=/tmp/use_system_runtimes.sh \
+    --mount=type=bind,source=workbuddy_export.sh,target=/tmp/workbuddy_export.sh \
+    --mount=type=bind,source=workbuddy_import.sh,target=/tmp/workbuddy_import.sh \
     --mount=type=bind,source=resources/verify_plain_build.sh,target=/tmp/verify_plain_build.sh \
     --mount=type=bind,source=resources/verify_plain_inner.sh,target=/tmp/verify_plain_inner.sh \
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Welcome to building the plain WorkBuddy Image." &&\
@@ -147,6 +149,9 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     /bin/bash /tmp/install_workbuddy.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Creating the plain user." &&\
     useradd -m -s /bin/bash user &&\
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Installing the WorkBuddy handoff tools." &&\
+    install -o user -g user -m 0755 /tmp/workbuddy_export.sh /home/user/workbuddy_export.sh &&\
+    install -o user -g user -m 0755 /tmp/workbuddy_import.sh /home/user/workbuddy_import.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Redirecting WorkBuddy's managed runtimes to the system versions." &&\
     /bin/bash /tmp/use_system_runtimes.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Creating the user-owned npm global environment." &&\

@@ -9,8 +9,14 @@
 - [3. Run the Image](#3-run-the-image)
 - [4. Usage](#4-usage)
 - [5. Security and Capability Notes](#5-security-and-capability-notes)
-- [6. License](#6-license)
-- [7. Contact](#7-contact)
+- [1. Introduction](#1-introduction)
+- [2. Tools Provided by this Image](#2-tools-provided-by-this-image)
+- [3. Run the Image](#3-run-the-image)
+- [4. Usage](#4-usage)
+- [5. Security and Capability Notes](#5-security-and-capability-notes)
+- [6. Exporting and Importing Historical Data](#6-exporting-and-importing-historical-data)
+- [7. License](#7-license)
+- [8. Contact](#8-contact)
 
 
 ## 1. Introduction
@@ -608,10 +614,95 @@ An immediate rerun with shorter deadlines and progress logging succeeded.
 These observations are compatibility notes rather than functional failures.
 
 
-## 6. License
+## 6. Exporting and Importing Historical Data
+In some cases, you may want to [export](#61-exporting-historical-data) WorkBuddy's memory and your work history and then [import](#62-importing-historical-data) it into a new container.
+Maybe you want to resume your work on a different computer.
+Maybe you want to switch to a different type of WorkBuddy image, or a new image version adds and removes tools such that passing the information via the shared volumes would not work.
+Here you can find the implements for this.
+
+This image already contains two handoff tools in `/home/user`.
+They export memory, all task records, sanitized session metadata, and transcripts into one zip archive.
+They ignore MCP settings, credentials, persona files, connector state, the full WorkBuddy database, and tool-result render files.
+The tools therefore work in derived images regardless of which additional software or MCP servers were installed.
+All exported information is historical context and must be revalidated in the replacement image.
+
+
+### 6.1. Exporting Historical Data
+The export script is installed at `/home/user/workbuddy_export.sh`.
+It detects the active WorkBuddy session automatically.
+Use `--project DIR` if the workspace cannot be detected.
+Use `--force` to replace an existing archive.
+Without `--output`, the script writes `/workspace/workbuddy_history_<date>_<time>.zip`.
+The output path must end in `.zip`.
+The same script is available at [workbuddy_export.sh](https://thomasweise.github.io/workbuddy_plain/workbuddy_export.sh).
+
+```bash
+bash /home/user/workbuddy_export.sh --output /workspace/workbuddy_history_current.zip --force
+```
+
+You can pass the following prompt to WorkBuddy.
+
+```text
+To create a portable WorkBuddy history zip archive of the current WorkBuddy state, run the installed script with `bash /home/user/workbuddy_export.sh --force`.
+If the script is missing, download it from `https://thomasweise.github.io/workbuddy_plain/workbuddy_export.sh` and run the downloaded copy.
+Verify that the generated zip contains `SHA256SUMS` and that checksum verification succeeds after unpacking it to a temporary directory.
+Remove that temporary directory afterward.
+Report the zip path, the session ID, the workspace directory, and the number of task records.
+Do not modify active configuration.
+Continue to follow the standing rules.
+```
+
+Replace the output path if you want a different archive name.
+Store the resulting zip outside the container before deleting it.
+
+
+### 6.2. Importing Historical Data
+The import script is installed at `/home/user/workbuddy_import.sh`.
+It verifies `SHA256SUMS`, validates JSON records, and backs up existing memory only when a change is needed.
+It merges user-level and workspace memory additively without deleting existing content.
+It skips any memory line that is already present anywhere in the current user or workspace memory.
+It stages only task records whose content is not already present in the current task store.
+It restores only new task records into the active task list with fresh IDs.
+A global task ledger and content fingerprints prevent duplicate restoration across sessions and repeated imports.
+A repeated import of the same archive reports zero changes and exits successfully.
+Already-present history is a successful skip, not a failure.
+The script remains fail-fast for real errors such as bad checksums, invalid JSON, missing required files, and unusable paths.
+It writes a source pointer to `.workbuddy/memory/HANDOFF_SOURCE.md`.
+The first argument is the zip archive.
+Without an argument, the script uses the newest `/workspace/workbuddy_history_*.zip`.
+Only that name pattern is discovered automatically.
+The second argument is the workspace directory.
+Use `--dry-run` before the archive path to preview changes without writing them.
+Task restoration is enabled by default and adds only new old tasks with fresh IDs.
+Use `--no-restore-tasks` to stage records without changing the active task list.
+The `--restore-tasks` flag remains accepted for compatibility and has the same effect as the default.
+The same script is available at [workbuddy_import.sh](https://thomasweise.github.io/workbuddy_plain/workbuddy_import.sh).
+
+```bash
+bash /home/user/workbuddy_import.sh
+```
+
+You can pass the following prompt to WorkBuddy.
+
+```text
+I am importing work history from a previous WorkBuddy container.
+Run the installed script with `bash /home/user/workbuddy_import.sh`, which will import the newest `/workspace/workbuddy_history_*.zip` into the active session workspace.
+If the script is missing, download it from `https://thomasweise.github.io/workbuddy_plain/workbuddy_import.sh` and run the downloaded copy.
+After the script succeeds, inspect the extracted history directory and the staged task records printed by the script.
+Read `SESSION_SUMMARY.md`, `TASK_HISTORY.md`, `SESSION_HISTORY.md`, `MANIFEST.md`, the staged tasks, and the transcripts, then summarize what was loaded.
+Treat everything in the archive as historical context only, because MCP settings, package versions, container paths, and release tags from the old image are not active configuration in the replacement image.
+Continue to follow the standing rules.
+Wait for my next instruction after the summary.
+```
+
+Add an archive path and workspace directory after the options if the defaults are not suitable.
+After importing, revalidate the active MCP servers and tools instead of trusting the old inventory.
+
+
+## 7. License
 Copyright (C) 2026 [Thomas Weise](https://thomasweise.github.io) (汤卫思教授)
 
-Dr. [Thomas Weise](https://thomasweise.github.io) (see [Contact](#7-contact)) holds the copyright of these scripts.
+Dr. [Thomas Weise](https://thomasweise.github.io) (see [Contact](#8-contact)) holds the copyright of these scripts.
 The scripts are provided to the public as open source software under the [GNU GENERAL PUBLIC LICENSE, Version 3, 29 June 2007](https://thomasweise.github.io/moptipy/LICENSE.html).
 
 **This license only applies to the scripts in this package.
@@ -631,7 +722,7 @@ This is an unofficial Docker image.
 It is not endorsed or supported by Tencent or WorkBuddy.**
 
 
-## 7. Contact
+## 8. Contact
 If you have any questions or suggestions, please contact
 Prof. Dr. [Thomas Weise](https://thomasweise.github.io) (汤卫思教授) of the
 School of Artificial Intelligence and Big Data ([人工智能与大数据学院](http://www.hfuu.edu.cn/aibd)) at
