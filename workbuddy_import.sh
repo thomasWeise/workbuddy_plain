@@ -27,12 +27,12 @@ import sqlite3
 import sys
 import tempfile
 import zipfile
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 
 def log(message):
-    now = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
+    now = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S")
     print(f"{now} {message}")
 
 
@@ -567,7 +567,7 @@ if not user_memory.is_file():
 
 memory_dir = workspace_dir / ".workbuddy/memory"
 handoff_id = digest(handoff_dir / "SHA256SUMS")
-stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S-%f")
+stamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S-%f")
 seen_lines = collect_seen_lines([user_memory, *sorted(memory_dir.glob("*.md"))])
 memory_sources = [
     (handoff_dir / "user-level/MEMORY.md", user_memory, "user-level MEMORY.md")

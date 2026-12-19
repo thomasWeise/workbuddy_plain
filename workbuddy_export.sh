@@ -25,7 +25,7 @@ import sqlite3
 import sys
 import tempfile
 import zipfile
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 FIXED_ZIP_TIME = (1980, 1, 1, 0, 0, 0)
@@ -48,7 +48,7 @@ SAFE_FIELDS = [
 
 
 def log(message):
-    now = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
+    now = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S")
     print(f"{now} {message}")
 
 
@@ -103,8 +103,8 @@ def stamp(value):
     if value is None or value == "":
         return ""
     if isinstance(value, (int, float)):
-        return datetime.fromtimestamp(value / 1000, tz=UTC).strftime(
-            "%Y-%m-%d %H:%M UTC"
+        return (
+            datetime.fromtimestamp(value / 1000).astimezone().strftime("%Y-%m-%d %H:%M")
         )
     return str(value)
 
@@ -189,7 +189,7 @@ if not database.is_file():
 if not output_arg:
     output_zip = (
         Path("/workspace")
-        / f"workbuddy_history_{datetime.now(UTC).strftime('%Y%m%d_%H%M%S')}.zip"
+        / f"workbuddy_history_{datetime.now().astimezone().strftime('%Y%m%d_%H%M%S')}.zip"
     )
 else:
     output_zip = Path(output_arg)
@@ -200,7 +200,7 @@ if output_zip.exists():
     if not force:
         fail(f"output already exists; use --force to replace it: {output_zip}")
     backup = output_zip.with_name(
-        f"{output_zip.name}.bak.{datetime.now(UTC).strftime('%Y%m%d_%H%M%S')}"
+        f"{output_zip.name}.bak.{datetime.now().astimezone().strftime('%Y%m%d_%H%M%S')}"
     )
     output_zip.rename(backup)
     log(f"OK: moved existing archive to {backup}")
