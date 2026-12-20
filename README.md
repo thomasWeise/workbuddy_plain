@@ -629,75 +629,35 @@ All exported information is historical context and must be revalidated in the re
 
 ### 6.1. Exporting Historical Data
 The export script is installed at `/home/user/workbuddy_export.sh`.
-It detects the active WorkBuddy session automatically.
-Use `--project DIR` if the workspace cannot be detected.
-Use `--force` to replace an existing archive.
-Without `--output`, the script writes `/workspace/workbuddy_history_<date>_<time>.zip`.
-The output path must end in `.zip`.
-The same script is available at [workbuddy_export.sh](https://thomasweise.github.io/workbuddy_plain/workbuddy_export.sh).
+Every run creates exactly one new archive in `/workspace`, named `workbuddy_history_<timestamp>.zip`.
+Running it again later creates another archive and keeps the earlier ones.
+The script detects the current WorkBuddy state automatically.
 
-```bash
-bash /home/user/workbuddy_export.sh --output /workspace/workbuddy_history_current.zip --force
-```
-
-You can pass the following prompt to WorkBuddy.
+You can ask WorkBuddy:
 
 ```text
-To create a portable WorkBuddy history zip archive of the current WorkBuddy state, run the installed script with `bash /home/user/workbuddy_export.sh --force`.
-If the script is missing, download it from `https://thomasweise.github.io/workbuddy_plain/workbuddy_export.sh` and run the downloaded copy.
-Allow any permission requests that the script triggers.
-Do not perform any manual file copying, extraction, or state modification.
-Report only the zip path, the session ID, the workspace directory, the number of sessions, and the number of task records printed by the script.
-Do not modify active configuration.
-Continue to follow the standing rules.
+Run `bash /home/user/workbuddy_export.sh` and tell me the path of the zip archive it created.
 ```
 
-Replace the output path if you want a different archive name.
-Store the resulting zip outside the container before deleting it.
+Copy the archive out of `/workspace` before moving to a new container.
+The same script is available at [workbuddy_export.sh](https://thomasweise.github.io/workbuddy_plain/workbuddy_export.sh).
 
 
 ### 6.2. Importing Historical Data
 The import script is installed at `/home/user/workbuddy_import.sh`.
-It verifies `SHA256SUMS`, validates JSON records, and backs up existing memory only when a change is needed.
-It merges user-level and workspace memory additively without deleting existing content.
-It skips any memory line that is already present anywhere in the current user or workspace memory.
-It stages only task records whose content is not already present in the current task store.
-It restores only new task records into the active task list with fresh IDs.
-A global task ledger and content fingerprints prevent duplicate restoration across sessions and repeated imports.
-A repeated import of the same archive reports zero changes and exits successfully.
-Already-present history is a successful skip, not a failure.
-The script remains fail-fast for real errors such as bad checksums, invalid JSON, missing required files, and unusable paths.
-It writes a source pointer to `.workbuddy/memory/HANDOFF_SOURCE.md`.
-The first argument is the zip archive.
-Without an argument, the script uses the newest `/workspace/workbuddy_history_*.zip`.
-Only that name pattern is discovered automatically.
-The second argument is the workspace directory.
-Use `--dry-run` before the archive path to preview changes without writing them.
-Task restoration is enabled by default and adds only new old tasks with fresh IDs.
-Use `--no-restore-tasks` to stage records without changing the active task list.
-The `--restore-tasks` flag remains accepted for compatibility and has the same effect as the default.
-The same script is available at [workbuddy_import.sh](https://thomasweise.github.io/workbuddy_plain/workbuddy_import.sh).
+The script imports exactly one archive: the newest `workbuddy_history_*.zip` in `/workspace`.
+It adds any history that is not already present and leaves existing history intact.
+Importing the same archive again makes no changes.
+If no matching archive exists, the script fails immediately.
+It does not restore MCP settings, credentials, or other active configuration.
 
-```bash
-bash /home/user/workbuddy_import.sh
-```
-
-You can pass the following prompt to WorkBuddy.
+You can ask WorkBuddy:
 
 ```text
-I am importing work history from a previous WorkBuddy container.
-Run the installed script with `bash /home/user/workbuddy_import.sh`, which will import the newest `/workspace/workbuddy_history_*.zip` into the active session workspace.
-If the script is missing, download it from `https://thomasweise.github.io/workbuddy_plain/workbuddy_import.sh` and run the downloaded copy.
-Allow any permission requests that the script triggers.
-After the script succeeds, inspect the extracted history directory and the staged task records printed by the script.
-Read `SESSION_SUMMARY.md`, `TASK_HISTORY.md`, `SESSION_HISTORY.md`, `MANIFEST.md`, the staged tasks, and the transcripts, then summarize what was loaded.
-Treat everything in the archive as historical context only, because MCP settings, package versions, container paths, and release tags from the old image are not active configuration in the replacement image.
-Continue to follow the standing rules.
-Wait for my next instruction after the summary.
+Run `bash /home/user/workbuddy_import.sh` and tell me the result.
 ```
 
-Add an archive path and workspace directory after the options if the defaults are not suitable.
-After importing, revalidate the active MCP servers and tools instead of trusting the old inventory.
+The same script is available at [workbuddy_import.sh](https://thomasweise.github.io/workbuddy_plain/workbuddy_import.sh).
 
 
 ## 7. License
