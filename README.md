@@ -92,6 +92,35 @@ Use ripgrep (`rg`) for fast recursive text search.
 The few Python packages preinstalled in `/home/user/venv` include `numpy` and `requests`.
 
 
+### 2.4. PDFs, Office Documents, and Text Recognition
+Use [Poppler](https://poppler.freedesktop.org) (`pdftoppm`, `pdftotext`, `pdfinfo`, `pdfimages`), [Ghostscript](https://www.ghostscript.com), and [qpdf](https://qpdf.sourceforge.io) to inspect, render, extract text from, transform, and repair PDF output.
+Use [LibreOffice Writer](https://www.libreoffice.org) to open and convert Word documents and other text-document formats in headless mode.
+Use [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) with English, Simplified Chinese, and German language data to turn images and scanned PDFs into searchable text.
+These tools also back our [drop-in replacements for missing WorkBuddy CLI components](#514-drop-in-replacements-for-missing-workbuddy-cli-components).
+
+
+### 2.5. WorkBuddy Skills and Plugins
+Built-in skills are supplied by the WorkBuddy runtime and need no extra installation.
+The document suites are supplied as built-in plugins and their accompanying skills.
+Use `workbuddy-pdf` to read, summarize, search, and visually check PDFs.
+Use `workbuddy-docx` to create and format Word reports and theses.
+Use `tdoc-orchestrator` to convert documents into formatted DOCX deliverables.
+Use `workbuddy-local-office-edit` to edit local Office and WPS files through the editor SDK.
+Use `workbuddy-pptx` to create slide decks from outlines and data.
+Use `workbuddy-sheetagent` to read, analyze, and write spreadsheets.
+Use `tencent-xmind` to create and edit mind maps.
+Use `library` to organize notes, documents, tables, and saved pages in WorkBuddy spaces.
+Use `skill-creator` to author new skills.
+Use `marketplace-skill-installer` to search for and install skills from the marketplace.
+Use `recommend-connectors` to find external services when a task needs one.
+Use `recommend-experts` to find specialist roles when a task needs them.
+Use `buddy-image-processing` to clean up and transform existing images.
+Use `buddy-multimodal-generation` to route image, video, and 3D generation requests.
+
+Two built-in document components rely on Linux command-line parts that are absent or incomplete in the original WorkBuddy package.
+We explain how we reroute them in [Section&nbsp;5.14](#514-drop-in-replacements-for-missing-workbuddy-cli-components).
+
+
 ## 3. Run the Image
 You can either run this image via the [provided script](#31-run-it-via-provided-script) or [manually](#32-run-it-by-hand-from-the-shell).
 The former has several advantages.
@@ -300,8 +329,9 @@ The remaining settings and trade-offs are
 - [centralized environment](#511-image-environment-variables-are-centralized-low),
 - [verification](#512-build-time-and-post-build-verification-guard-regressions-low),
 - [timezone and shared memory](#513-timezone-data-and-shared-memory-are-deliberately-minimal-informational),
-- [failed approaches](#514-failed-approaches-and-the-reasons-we-abandoned-them), and
-- [known limitations](#515-known-tool-and-probe-limitations).
+- [drop-in CLI replacements](#514-drop-in-replacements-for-missing-workbuddy-cli-components),
+- [failed approaches](#515-failed-approaches-and-the-reasons-we-abandoned-them), and
+- [known limitations](#516-known-tool-and-probe-limitations).
 
 
 ### 5.1. Host network namespace sharing (high)
@@ -541,7 +571,36 @@ Read-only mounts provide correct timestamps without host write access.
 The 1 GiB shared memory segment avoids GUI and browser stability problems.
 
 
-### 5.14. Failed approaches and the reasons we abandoned them
+### 5.14. Drop-in replacements for missing WorkBuddy CLI components
+*a) What we do.*
+The WorkBuddy PDF skill expects an external `pdf-cli` executable, but this WorkBuddy build ships no Linux artifact for it.
+We install our own drop-in replacement `/usr/local/bin/workbuddy-pdf` and symlink it into `/home/user/.workbuddy/external-packages/pdf-cli/workbuddy-pdf`.
+The replacement is a Bash script with small Python standard-library helpers.
+
+The `workbuddy-docx` format-extract skill expects `dist/cli.cjs`, but this file is missing from the shipped `.deb`.
+We install `/usr/local/bin/workbuddy-format-extract` and a small Node shim at that missing path.
+The Python CLI uses LibreOffice Writer in headless mode, extracts embedded images, and emits the semantic HTML expected by the existing skill.
+The Node shim only forwards arguments to that CLI using Node's built-in `child_process` module.
+
+*b) Security implication.*
+We deliberately reroute two vendor skill calls to code that we control.
+The replacement code runs with the same unprivileged `user` account and the same WorkBuddy policy layer as the original CLI calls would use.
+It performs no network access and needs no credentials.
+It writes only to caller-specified output locations and temporary directories.
+It does parse user-supplied [PDF and DOCX files](#24-pdfs-office-documents-and-text-recognition) with Poppler, qpdf, Tesseract, and LibreOffice, so those inputs remain untrusted data handled by third-party parsers.
+The new files do not change WorkBuddy's approval rules, denied paths, or broader sandbox behavior.
+
+*c) Why we do it and what the advantages are.*
+Without these shims, the two shipped skills advertise capabilities whose command-line components are unavailable on Linux.
+Replacing the command at the expected path preserves the vendor skill metadata and lets WorkBuddy call the skills in the normal way.
+We prefer this over patching `SKILL.md` or vendoring upstream code because it keeps the workaround local, small, and easy to audit.
+The PDF replacement covers text, layout text, structure JSON, tables, rendered pages, embedded images, passwords, and OCR fallback.
+The format-extract replacement covers single and batch DOCX conversion, embedded images, CSS cleanup, and the original `assess` checks.
+Its HTML is a semantic LibreOffice-based approximation rather than a byte-identical clone of the missing upstream CLI.
+No additional Python packages, Node modules, or bindings are required beyond the tools already described in [Section&nbsp;2.4](#24-pdfs-office-documents-and-text-recognition).
+
+
+### 5.15. Failed approaches and the reasons we abandoned them
 We tried to make Bubblewrap work with setuid support.
 We built a special Bubblewrap version with `-Dsupport_setuid=true`.
 We installed it as `root:root 4755`.
@@ -590,7 +649,7 @@ We replaced them with dynamic detection and `${VAR:-default}` fallbacks.
 Verifier scripts keep hard-coded expectations only where they are intentional regression guards.
 
 
-### 5.15. Known tool and probe limitations
+### 5.16. Known tool and probe limitations
 *a) What we do.*
 We keep `wget`, `curl`, the sandbox CLI, and the MCP test patterns with their upstream behavior.
 We use shorter client deadlines and progress logging for MCP probes.

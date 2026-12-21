@@ -12,6 +12,9 @@ set -o errexit
 
 WB="/opt/WorkBuddy/workbuddy"
 WB_CLI="/opt/WorkBuddy/resources/app.asar.unpacked/cli/bin/codebuddy"
+FORMAT_SKILL="/opt/WorkBuddy/resources/app.asar.unpacked/resources/plugins/workbuddy-builtin/builtin-plugins/workbuddy-docx/skills/format-extract"
+FORMAT_RUNPY="$FORMAT_SKILL/run.py"
+FORMAT_SHIM="$FORMAT_SKILL/dist/cli.cjs"
 CURRENT_STEP="startup"
 PASSED_STEPS=()
 SKIPPED_STEPS=()
@@ -265,15 +268,16 @@ NODE
 
 test_address_space() {
   python3 - <<'PY'
+"""Check that a 6 GiB virtual address reservation still works."""
 import ctypes
 import mmap
 import os
 import resource
 
-need = 6 * 1024 * 1024 * 1024
+NEED = 6 * 1024 * 1024 * 1024
 soft, hard = resource.getrlimit(resource.RLIMIT_AS)
 print(f"RLIMIT_AS soft={soft} hard={hard}")
-if soft != resource.RLIM_INFINITY and soft < need:
+if soft != resource.RLIM_INFINITY and soft < NEED:
     print("FAIL: RLIMIT_AS soft limit is below 6 GiB")
     raise SystemExit(1)
 
@@ -283,7 +287,7 @@ if soft != resource.RLIM_INFINITY and soft < need:
 flags = mmap.MAP_PRIVATE
 flags |= getattr(mmap, "MAP_ANONYMOUS", getattr(mmap, "MAP_ANON", 0))
 flags |= getattr(mmap, "MAP_NORESERVE", 0)
-prot_none = 0
+PROT_NONE = 0
 
 libc = ctypes.CDLL(None, use_errno=True)
 mmap_fn = libc.mmap
@@ -293,13 +297,17 @@ mmap_fn.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int,
 munmap_fn = libc.munmap
 munmap_fn.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
 
-addr = mmap_fn(None, need, prot_none, flags, -1, 0)
+addr = mmap_fn(None, NEED, PROT_NONE, flags, -1, 0)
 if addr is None or addr == ctypes.c_void_p(-1).value:
     err = ctypes.get_errno()
-    print(f"FAIL: could not reserve 6 GiB virtual address space: {os.strerror(err)}")
+    message = (
+        "FAIL: could not reserve 6 GiB virtual address space: "
+        + os.strerror(err)
+    )
+    print(message)
     raise SystemExit(1)
 print("OK: reserved 6 GiB virtual address space")
-munmap_fn(ctypes.c_void_p(addr), need)
+munmap_fn(ctypes.c_void_p(addr), NEED)
 PY
 }
 
@@ -333,7 +341,7 @@ test_git() {
 }
 
 test_curl_wget() {
-  local port ready i
+  local port ready
   node -e '
 const http = require("http");
 const server = http.createServer((req, res) => {
@@ -771,6 +779,163 @@ check_sandbox_supervisor_artifacts() {
   echo "OK: sandbox supervisor artifacts and seccomp state recorded"
 }
 
+test_pdf_cli() {
+  local pdf="$WORK/pdf-input.pdf"
+  local txt="$WORK/pdf-output.txt"
+  local pngdir="$WORK/pdf-pages"
+  local struct="$WORK/pdf-structure.json"
+
+  gs -q -dNOPAUSE -dBATCH -sDEVICE=pdfwrite \
+    -sOutputFile="$pdf" -c \
+    '/Helvetica findfont 18 scalefont setfont' \
+    '72 700 moveto (plain-pdf-ok) show showpage' >/dev/null || {
+    echo "FAIL: Ghostscript could not create a test PDF"
+    return 1
+  }
+  qpdf --check "$pdf" >/dev/null 2>&1 || {
+    echo "FAIL: qpdf could not check the test PDF"
+    return 1
+  }
+  workbuddy-pdf "$pdf" "$txt" -f txt -q || {
+    echo "FAIL: workbuddy-pdf text extraction"
+    return 1
+  }
+  grep -q 'plain-pdf-ok' "$txt" || {
+    echo "FAIL: workbuddy-pdf text content"
+    return 1
+  }
+  workbuddy-pdf "$pdf" "$struct" -f structure -q || {
+    echo "FAIL: workbuddy-pdf structure extraction"
+    return 1
+  }
+  python3 - "$struct" <<'PY' || return 1
+"""Validate the generated structure JSON."""
+import json
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+data = json.loads(path.read_text(encoding="utf-8"))
+assert data["pages"], data
+PY
+  workbuddy-pdf "$pdf" "$pngdir" -f png --dpi 36 -q || {
+    echo "FAIL: workbuddy-pdf page rendering"
+    return 1
+  }
+  [ -n "$(find "$pngdir" -maxdepth 1 -type f \
+      -name 'page-*.png' -print -quit)" ] || {
+    echo "FAIL: workbuddy-pdf produced no page image"
+    return 1
+  }
+  echo "OK: workbuddy-pdf, Poppler, qpdf, and Ghostscript"
+}
+
+test_format_extract_cli() {
+  local docx="$WORK/format-extract.docx"
+  local outdir="$WORK/format-extract-out"
+  local report="$WORK/format-extract-assess.txt"
+  local html log
+
+  python3 - "$docx" <<'PY' || return 1
+"""Create a minimal DOCX fixture for format-extract verification."""
+import sys
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
+
+target = Path(sys.argv[1])
+CONTENT_TYPES = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/'
+    'content-types">'
+    '<Default Extension="rels" ContentType="application/vnd.'
+    'openxmlformats-package.relationships+xml"/>'
+    '<Default Extension="xml" ContentType="application/xml"/>'
+    '<Override PartName="/word/document.xml" ContentType="application/vnd.'
+    'openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+    '</Types>'
+)
+PACKAGE_RELS = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/'
+    '2006/relationships">'
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/'
+    'officeDocument/2006/relationships/officeDocument" '
+    'Target="word/document.xml"/>'
+    '</Relationships>'
+)
+DOCUMENT_XML = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/'
+    'wordprocessingml/2006/main"><w:body>'
+    '<w:p><w:r><w:t>format-extract-ok</w:t></w:r></w:p>'
+    '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>'
+    '<w:r><w:t>Verification Section</w:t></w:r></w:p>'
+    '<w:sectPr/></w:body></w:document>'
+)
+with ZipFile(target, "w", ZIP_DEFLATED) as archive:
+    archive.writestr("[Content_Types].xml", CONTENT_TYPES)
+    archive.writestr("_rels/.rels", PACKAGE_RELS)
+    archive.writestr("word/document.xml", DOCUMENT_XML)
+print(target)
+PY
+
+  [ -s "$docx" ] || {
+    echo "FAIL: format-extract DOCX fixture was not created"
+    return 1
+  }
+  [ -f "$FORMAT_RUNPY" ] || {
+    echo "FAIL: format-extract run.py is missing: $FORMAT_RUNPY"
+    return 1
+  }
+  [ -f "$FORMAT_SHIM" ] || {
+    echo "FAIL: format-extract node shim is missing: $FORMAT_SHIM"
+    return 1
+  }
+  node "$FORMAT_SHIM" --version >/dev/null || {
+    echo "FAIL: format-extract node shim --version"
+    return 1
+  }
+  mkdir -p "$outdir" || return 1
+  log="$WORK/format-extract.log"
+  html="$(python3 "$FORMAT_RUNPY" "$docx" \
+    --output-dir "$outdir" 2>"$log" | tail -n 1)" || {
+    cat "$log"
+    echo "FAIL: format-extract run.py conversion"
+    return 1
+  }
+  [ -f "$html" ] || {
+    cat "$log"
+    echo "FAIL: format-extract did not produce the reported HTML"
+    return 1
+  }
+  grep -q '<article class="docx-content">' "$html" || {
+    echo "FAIL: format-extract HTML root is not semantic"
+    return 1
+  }
+  grep -q 'format-extract-ok' "$html" || {
+    echo "FAIL: format-extract HTML lost the source text"
+    return 1
+  }
+  [ -f "$(dirname "$html")/format_artifact.json" ] || {
+    echo "FAIL: format-extract manifest is missing"
+    return 1
+  }
+  [ -d "$(dirname "$html")/images" ] || {
+    echo "FAIL: format-extract images directory is missing"
+    return 1
+  }
+  node "$FORMAT_SHIM" assess "$html" --output "$report" >/dev/null || {
+    echo "FAIL: format-extract assess command"
+    return 1
+  }
+  grep -q 'overall: pass' "$report" || {
+    cat "$report"
+    echo "FAIL: format-extract assess did not pass"
+    return 1
+  }
+  echo "OK: workbuddy-format-extract, node shim, and LibreOffice"
+}
+
 check_firefox_version() {
   local version
   version="$(sed -n 's/^Version=//p' /opt/firefox/application.ini | sed -n '1p')"
@@ -793,6 +958,7 @@ workbuddy_cli() {
 
 check_workbuddy_cli_offline() {
   local out rc
+  local -a args_array
   [ -x "$WB" ] || { echo "FAIL: $WB is not executable"; return 1; }
   [ -f "$WB_CLI" ] || { echo "FAIL: $WB_CLI is missing"; return 1; }
 
@@ -805,7 +971,8 @@ check_workbuddy_cli_offline() {
 
   for args in "--help" "mcp list" "sandbox list"; do
     rc=0
-    out="$(workbuddy_cli $args 2>&1)" || rc=$?
+    read -r -a args_array <<< "$args"
+    out="$(workbuddy_cli "${args_array[@]}" 2>&1)" || rc=$?
     if [ "$rc" -eq 0 ]; then
       echo "OK: codebuddy $args"
     else
@@ -1005,10 +1172,14 @@ run_step "app_asar_not_forcing_sandbox" check_app_asar_not_forcing_sandbox
 run_step "address_space_regression" test_address_space
 run_step "user_commands" check_commands \
   bash env cat chmod chown stat install cp diff sed grep sort tee capsh timeout python3 bwrap \
-  git curl wget jq rg patch ssh node npm rsvg-convert firefox
+  git curl wget jq rg patch ssh node npm rsvg-convert firefox \
+  workbuddy-pdf pdftotext pdfinfo pdftoppm pdfimages qpdf gs tesseract \
+  workbuddy-format-extract libreoffice soffice
 run_step "user_archive_commands" check_archive_commands
 run_step "user_command_versions" check_versions \
-  python3 bwrap git curl wget jq rg firefox node npm rsvg-convert
+  python3 bwrap git curl wget jq rg firefox node npm rsvg-convert \
+  workbuddy-pdf pdftotext pdfinfo pdftoppm pdfimages qpdf gs tesseract \
+  workbuddy-format-extract libreoffice soffice
 run_step "user_archive_command_versions" check_archive_command_versions
 run_step "core_tools_functional" test_core_tools
 run_step "git_functional" test_git
@@ -1018,6 +1189,8 @@ run_step "archive_tools_functional" test_archive_tools
 run_step "patch_functional" test_patch
 run_step "node_npm_functional" test_node_npm
 run_step "rsvg_functional" test_rsvg
+run_step "pdf_cli_functional" test_pdf_cli
+run_step "format_extract_cli_functional" test_format_extract_cli
 run_step "ssh_functional" test_ssh
 run_step "desktop_commands" check_desktop_commands
 run_step "workbuddy_paths" check_workbuddy_paths

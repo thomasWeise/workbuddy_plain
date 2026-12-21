@@ -170,11 +170,16 @@ run_step "static_commands" check_commands \
   bash env cat chmod chown stat install cp diff sed grep sort tee \
   setpriv su dbus-daemon dbus-run-session capsh bwrap python3 \
   git curl wget jq rg patch ssh node npm \
-  rsvg-convert firefox
+  rsvg-convert firefox \
+  workbuddy-pdf pdftotext pdfinfo pdftoppm pdfimages qpdf gs tesseract \
+  workbuddy-format-extract libreoffice soffice
 
 run_step "required_packages" check_packages \
   python3 bubblewrap git curl wget jq ripgrep patch openssh-client \
-  librsvg2-2 librsvg2-common librsvg2-bin dbus dbus-x11
+  librsvg2-2 librsvg2-common librsvg2-bin dbus dbus-x11 \
+  poppler-utils qpdf ghostscript tesseract-ocr \
+  tesseract-ocr-eng tesseract-ocr-chi-sim tesseract-ocr-deu \
+  libreoffice-writer
 
 run_step "static_archive_commands" check_commands \
   tar xz gzip 7z 7za 7zr zip unzip zipinfo funzip zipgrep \
@@ -192,11 +197,16 @@ run_step "required_paths" check_paths \
   /opt/firefox/firefox \
   /usr/local/bin/start_session.sh \
   /usr/local/bin/start_workbuddy.sh \
+  /usr/local/bin/workbuddy-pdf \
+  /home/user/.workbuddy/external-packages/pdf-cli/workbuddy-pdf \
+  /usr/local/bin/workbuddy-format-extract \
+  /opt/WorkBuddy/resources/app.asar.unpacked/resources/plugins/workbuddy-builtin/builtin-plugins/workbuddy-docx/skills/format-extract/dist/cli.cjs \
   "$VERSION_REPORT"
 
 run_step "privilege_modes" check_modes \
   /opt/WorkBuddy/chrome-sandbox 755
 
+# shellcheck disable=SC2016
 run_step "bubblewrap_unprivileged_backend" bash -c '
   if [ ! -e /usr/bin/bwrap ]; then
     echo "FAIL: /usr/bin/bwrap is missing"
@@ -230,6 +240,8 @@ check_version_report() {
       "# JavaScript" \
       "# Node.js Global Packages" \
       "# Graphics" \
+      "# PDF CLI" \
+      "# Format Extract CLI" \
       "# WorkBuddy CLI Sandbox" \
       "# WorkBuddy and Browser" \
       "# Desktop Session and X11" \

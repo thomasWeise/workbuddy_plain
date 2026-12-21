@@ -1,0 +1,530 @@
+#!/usr/bin/env bash
+# Linux drop-in replacement for the WorkBuddy PDF CLI.
+# The bundled CLI has no Linux artifact in this WorkBuddy build.
+# This script uses Poppler, qpdf, Ghostscript, and Tesseract.
+set -Eeuo pipefail
+
+PROG="${0##*/}"
+VERSION="linux-emulation-2"
+FORMAT=""
+INPUT=""
+OUTPUT=""
+PASSWORD=""
+DPI="150"
+IMAGE_DIR=""
+TABLE_FORMAT="json"
+QUIET=0
+NO_CLOBBER=0
+TMP_DIR=""
+
+usage() {
+  cat <<'EOF'
+Usage: workbuddy-pdf INPUT.pdf OUTPUT -f FORMAT [OPTIONS]
+
+Formats:
+  md          Fast text extraction as Markdown-compatible text.
+  txt         Plain text extraction.
+  md-plain    Layout-preserving text extraction.
+  structure   JSON structure with pages, lines, words, and boxes.
+  table       Table-like rows written to OUTPUT as JSON or CSV.
+  png         Rendered page images written as page-0001.png etc.
+
+Options:
+  -f FORMAT, --format FORMAT      Select the output format.
+  -p PASSWORD, --password PASS    Decrypt the PDF with PASSWORD first.
+  --dpi N                         Rendering DPI for -f png. Default: 150.
+  --image-dir DIR                 Extract embedded images into DIR.
+  --table-format json|csv         Output format for -f table.
+  --no-clobber                    Refuse to overwrite existing output.
+  -q, --quiet                     Suppress progress messages.
+  -h, --help                      Show this help and exit.
+  --version                       Show the wrapper version and exit.
+  --locate                        Print this wrapper path and exit.
+
+Exit codes:
+  0 success
+  2 usage error
+  3 output error
+  4 unreadable PDF
+  5 conversion failure
+  6 other error
+EOF
+}
+
+log() {
+  if [ "$QUIET" -eq 0 ]; then
+    printf '%s: %s\n' "$PROG" "$*"
+  fi
+}
+
+die() {
+  local code="$1"
+  shift
+  printf '%s: ERROR: %s\n' "$PROG" "$*" >&2
+  exit "$code"
+}
+
+need() {
+  command -v "$1" >/dev/null 2>&1 ||
+    die 5 "required command is missing: $1"
+}
+
+cleanup() {
+  if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then
+    rm -rf -- "$TMP_DIR"
+  fi
+}
+trap cleanup EXIT
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --version)
+      printf '%s %s\n' "$PROG" "$VERSION"
+      exit 0
+      ;;
+    --locate)
+      printf '%s\n' "$0"
+      exit 0
+      ;;
+    -f|--format)
+      [ "$#" -ge 2 ] || die 2 "missing value for $1"
+      FORMAT="$2"
+      shift 2
+      ;;
+    -f*)
+      FORMAT="${1#-f}"
+      shift
+      ;;
+    --format=*)
+      FORMAT="${1#--format=}"
+      shift
+      ;;
+    -p|--password)
+      [ "$#" -ge 2 ] || die 2 "missing value for $1"
+      PASSWORD="$2"
+      shift 2
+      ;;
+    -p*)
+      PASSWORD="${1#-p}"
+      shift
+      ;;
+    --password=*)
+      PASSWORD="${1#--password=}"
+      shift
+      ;;
+    --dpi)
+      [ "$#" -ge 2 ] || die 2 "missing value for --dpi"
+      DPI="$2"
+      shift 2
+      ;;
+    --dpi=*)
+      DPI="${1#--dpi=}"
+      shift
+      ;;
+    --image-dir)
+      [ "$#" -ge 2 ] || die 2 "missing value for --image-dir"
+      IMAGE_DIR="$2"
+      shift 2
+      ;;
+    --image-dir=*)
+      IMAGE_DIR="${1#--image-dir=}"
+      shift
+      ;;
+    --table-format)
+      [ "$#" -ge 2 ] || die 2 "missing value for --table-format"
+      TABLE_FORMAT="$2"
+      shift 2
+      ;;
+    --table-format=*)
+      TABLE_FORMAT="${1#--table-format=}"
+      shift
+      ;;
+    --no-clobber)
+      NO_CLOBBER=1
+      shift
+      ;;
+    -q|--quiet)
+      QUIET=1
+      shift
+      ;;
+    --)
+      shift
+      while [ "$#" -gt 0 ]; do
+        if [ -z "$INPUT" ]; then
+          INPUT="$1"
+        elif [ -z "$OUTPUT" ]; then
+          OUTPUT="$1"
+        else
+          die 2 "too many positional arguments"
+        fi
+        shift
+      done
+      ;;
+    -*)
+      die 2 "unknown option: $1"
+      ;;
+    *)
+      if [ -z "$INPUT" ]; then
+        INPUT="$1"
+      elif [ -z "$OUTPUT" ]; then
+        OUTPUT="$1"
+      else
+        die 2 "too many positional arguments"
+      fi
+      shift
+      ;;
+  esac
+done
+
+[ -n "$FORMAT" ] || die 2 "missing -f FORMAT"
+[ -n "$INPUT" ] || die 2 "missing INPUT.pdf"
+[ -n "$OUTPUT" ] || die 2 "missing OUTPUT"
+case "$FORMAT" in
+  md|txt|md-plain|structure|table|png) ;;
+  *) die 2 "unsupported format: $FORMAT" ;;
+esac
+case "$TABLE_FORMAT" in
+  json|csv) ;;
+  *) die 2 "unsupported table format: $TABLE_FORMAT" ;;
+esac
+case "$DPI" in
+  ''|*[!0-9]*) die 2 "--dpi must be a positive integer" ;;
+  *) [ "$DPI" -gt 0 ] || die 2 "--dpi must be a positive integer" ;;
+esac
+[ -f "$INPUT" ] || die 4 "input PDF does not exist: $INPUT"
+
+PYTHON_BIN=""
+if [ -n "${VIRTUAL_ENV:-}" ] && [ -x "${VIRTUAL_ENV}/bin/python3" ]; then
+  PYTHON_BIN="${VIRTUAL_ENV}/bin/python3"
+elif command -v python3 >/dev/null 2>&1; then
+  PYTHON_BIN="$(command -v python3)"
+fi
+[ -n "$PYTHON_BIN" ] || die 5 "python3 is not available"
+
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/workbuddy-pdf.XXXXXX")"
+PDF_FILE="$INPUT"
+
+if [ -n "$PASSWORD" ]; then
+  need qpdf
+  qpdf --password="$PASSWORD" --decrypt -- "$INPUT" \
+    "$TMP_DIR/decrypted.pdf" || die 4 "could not decrypt the PDF"
+  PDF_FILE="$TMP_DIR/decrypted.pdf"
+fi
+
+need pdfinfo
+pdfinfo "$PDF_FILE" >/dev/null 2>&1 ||
+  die 4 "could not read the PDF: $INPUT"
+
+if [ -n "$IMAGE_DIR" ]; then
+  if [ "$NO_CLOBBER" -eq 1 ] && [ -d "$IMAGE_DIR" ]; then
+    [ -z "$(find "$IMAGE_DIR" -mindepth 1 -maxdepth 1 -print -quit)" ] ||
+      die 6 "image directory is not empty: $IMAGE_DIR"
+  fi
+  need pdfimages
+  mkdir -p -- "$IMAGE_DIR" ||
+    die 3 "cannot create image directory: $IMAGE_DIR"
+  pdfimages -all "$PDF_FILE" "$IMAGE_DIR/image" >/dev/null 2>&1 ||
+    log "WARN: no embedded images were extracted"
+fi
+
+ocr_text() {
+  local destination="$1"
+  local language="${PDF2DOCX_OCR_LANG:-eng}"
+  local tesseract_bin="${PDF2DOCX_TESSERACT:-tesseract}"
+  local image=""
+
+  need pdftoppm
+  command -v "$tesseract_bin" >/dev/null 2>&1 ||
+    die 5 "tesseract is required for scanned PDFs"
+  mkdir -p -- "$TMP_DIR/ocr"
+  pdftoppm -r 200 -gray -png "$PDF_FILE" \
+    "$TMP_DIR/ocr/page" >/dev/null 2>&1 ||
+    die 5 "could not render pages for OCR"
+  : > "$destination"
+  for image in "$TMP_DIR"/ocr/page-*.png; do
+    [ -f "$image" ] || continue
+    "$tesseract_bin" "$image" stdout -l "$language" \
+      >> "$destination" 2>/dev/null || die 5 "OCR failed for $image"
+    printf '\f' >> "$destination"
+  done
+  [ -s "$destination" ] || die 5 "OCR produced no text"
+}
+
+extract_text() {
+  local destination="$1"
+  need pdftotext
+  pdftotext -enc UTF-8 -layout "$PDF_FILE" "$destination" ||
+    die 5 "text extraction failed"
+  if ! grep -q '[^[:space:]]' "$destination"; then
+    log "no text layer found; falling back to OCR"
+    ocr_text "$destination"
+  fi
+}
+
+ensure_file_target() {
+  if [ "$NO_CLOBBER" -eq 1 ] && [ -e "$OUTPUT" ]; then
+    die 6 "output already exists: $OUTPUT"
+  fi
+  mkdir -p -- "$(dirname -- "$OUTPUT")" ||
+    die 3 "cannot create output parent"
+}
+
+ensure_empty_dir() {
+  local dir="$1"
+  if [ "$NO_CLOBBER" -eq 1 ] && [ -d "$dir" ]; then
+    [ -z "$(find "$dir" -mindepth 1 -maxdepth 1 -print -quit)" ] ||
+      die 6 "output directory is not empty: $dir"
+  fi
+  mkdir -p -- "$dir" ||
+    die 3 "cannot create output directory: $dir"
+}
+
+write_structure() {
+  local bbox="$1"
+  local destination="$2"
+
+  if [ -s "$bbox" ] && grep -q '<word' "$bbox"; then
+    "$PYTHON_BIN" - "$bbox" "$destination" <<'PY'
+"""Convert Poppler bbox HTML into a structure JSON document."""
+import html
+import json
+import re
+import sys
+from pathlib import Path
+
+source = Path(sys.argv[1])
+target = Path(sys.argv[2])
+text = source.read_text(encoding="utf-8")
+
+
+def attribute(tag: str, name: str) -> str | None:
+    """Return one attribute value from an opening tag."""
+    match = re.search(rf'\b{name}="([^"]*)"', tag)
+    return match.group(1) if match else None
+
+
+def number(value: str | None) -> float | None:
+    """Convert an attribute value into a float when possible."""
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except ValueError:
+        return None
+
+
+def bbox_of(tag: str) -> list[float | None]:
+    """Return the four bounding-box coordinates of a tag."""
+    keys = ("xMin", "yMin", "xMax", "yMax")
+    return [number(attribute(tag, key)) for key in keys]
+
+
+pages: list[dict[str, object]] = []
+PAGE_PATTERN = r"<page\b([^>]*)>(.*?)</page>"
+LINE_PATTERN = r"<line\b([^>]*)>(.*?)</line>"
+WORD_PATTERN = r"<word\b([^>]*)>(.*?)</word>"
+for page_match in re.finditer(PAGE_PATTERN, text, re.DOTALL):
+    page_attrs = page_match.group(1)
+    page_body = page_match.group(2)
+    lines: list[dict[str, object]] = []
+    for line_match in re.finditer(LINE_PATTERN, page_body, re.DOTALL):
+        line_attrs = line_match.group(1)
+        line_body = line_match.group(2)
+        words: list[dict[str, object]] = []
+        word_texts: list[str] = []
+        for word_match in re.finditer(
+            WORD_PATTERN,
+            line_body,
+            re.DOTALL,
+        ):
+            word_attrs = word_match.group(1)
+            word_text = html.unescape(
+                re.sub(r"<[^>]+>", "", word_match.group(2)),
+            )
+            words.append(
+                {"text": word_text, "bbox": bbox_of(word_attrs)},
+            )
+            word_texts.append(word_text)
+        if words:
+            lines.append(
+                {
+                    "bbox": bbox_of(line_attrs),
+                    "text": " ".join(word_texts),
+                    "words": words,
+                },
+            )
+    pages.append(
+        {
+            "page": len(pages) + 1,
+            "width": number(attribute(page_attrs, "width")),
+            "height": number(attribute(page_attrs, "height")),
+            "lines": lines,
+        },
+    )
+
+data = {"pages": pages}
+target.write_text(
+    json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+    encoding="utf-8",
+)
+PY
+  else
+    extract_text "$TMP_DIR/structure.txt"
+    "$PYTHON_BIN" - "$TMP_DIR/structure.txt" \
+      "$destination" <<'PY'
+"""Convert OCR text into a structure JSON document."""
+import json
+import sys
+from pathlib import Path
+
+source = Path(sys.argv[1])
+target = Path(sys.argv[2])
+text = source.read_text(encoding="utf-8")
+pages = [page.strip() for page in text.split("\f") if page.strip()]
+data = {
+    "pages": [
+        {
+            "page": index + 1,
+            "width": None,
+            "height": None,
+            "lines": [
+                {
+                    "bbox": [None, None, None, None],
+                    "text": page,
+                    "words": [],
+                },
+            ],
+        }
+        for index, page in enumerate(pages)
+    ],
+}
+target.write_text(
+    json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+    encoding="utf-8",
+)
+PY
+  fi
+}
+
+write_tables() {
+  local text="$1"
+  local destination="$2"
+  local table_format="$3"
+  "$PYTHON_BIN" - "$text" "$destination" "$table_format" <<'PY'
+"""Convert whitespace-aligned text into table rows."""
+import csv
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+source = Path(sys.argv[1])
+target = Path(sys.argv[2])
+table_format = sys.argv[3]
+pages = source.read_text(encoding="utf-8").split("\f")
+tables: list[dict[str, Any]] = []
+
+for page_number, page in enumerate(pages, 1):
+    current: list[list[str]] = []
+    for raw_line in page.splitlines():
+        line = raw_line.strip()
+        cells = [
+            cell.strip()
+            for cell in re.split(r"\s{2,}", line)
+            if cell.strip()
+        ]
+        if len(cells) >= 2:
+            current.append(cells)
+        elif current:
+            if len(current) >= 2:
+                tables.append(
+                    {"page": page_number, "rows": current},
+                )
+            current = []
+    if len(current) >= 2:
+        tables.append({"page": page_number, "rows": current})
+
+if table_format == "json":
+    payload = {"tables": tables}
+    target.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+else:
+    with target.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["page", "row", "column", "cell"])
+        for table in tables:
+            for row_number, row in enumerate(table["rows"], 1):
+                for column_number, cell in enumerate(row, 1):
+                    writer.writerow(
+                        [
+                            table["page"],
+                            row_number,
+                            column_number,
+                            cell,
+                        ],
+                    )
+PY
+}
+
+write_png() {
+  local image=""
+  local number=""
+  local padded=""
+
+  mkdir -p -- "$OUTPUT" ||
+    die 3 "cannot create output directory: $OUTPUT"
+  pdftoppm -r "$DPI" -png "$PDF_FILE" "$TMP_DIR/page" >/dev/null 2>&1 ||
+    die 5 "page rendering failed"
+  for image in "$TMP_DIR"/page-*.png; do
+    [ -f "$image" ] || continue
+    number="${image##*-}"
+    number="${number%.png}"
+    printf -v padded '%04d' "$number"
+    cp -- "$image" "$OUTPUT/page-${padded}.png" ||
+      die 3 "cannot write $OUTPUT/page-${padded}.png"
+  done
+  [ -n "$(find "$OUTPUT" -maxdepth 1 -type f \
+      -name 'page-*.png' -print -quit)" ] ||
+    die 5 "no page images were produced"
+}
+
+case "$FORMAT" in
+  md|txt|md-plain)
+    ensure_file_target
+    extract_text "$TMP_DIR/text.txt"
+    cp -- "$TMP_DIR/text.txt" "$OUTPUT" ||
+      die 3 "cannot write $OUTPUT"
+    ;;
+  structure)
+    ensure_file_target
+    need pdftotext
+    pdftotext -enc UTF-8 -bbox-layout "$PDF_FILE" \
+      "$TMP_DIR/bbox.html" || die 5 "structure extraction failed"
+    write_structure "$TMP_DIR/bbox.html" "$OUTPUT" ||
+      die 5 "structure extraction failed"
+    ;;
+  table)
+    ensure_empty_dir "$OUTPUT"
+    if [ "$TABLE_FORMAT" = "json" ]; then
+      table_file="$OUTPUT/tables.json"
+    else
+      table_file="$OUTPUT/tables.csv"
+    fi
+    extract_text "$TMP_DIR/layout.txt"
+    write_tables "$TMP_DIR/layout.txt" "$table_file" \
+      "$TABLE_FORMAT" || die 5 "table extraction failed"
+    ;;
+  png)
+    ensure_empty_dir "$OUTPUT"
+    write_png
+    ;;
+esac
+
+log "OK: wrote $FORMAT output to $OUTPUT"

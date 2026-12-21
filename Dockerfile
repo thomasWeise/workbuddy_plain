@@ -50,6 +50,9 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     --mount=type=bind,source=resources/install_firefox_user.sh,target=/tmp/install_firefox_user.sh \
     --mount=type=bind,source=resources/install_workbuddy.sh,target=/tmp/install_workbuddy.sh \
     --mount=type=bind,source=resources/record_versions.sh,target=/tmp/record_versions.sh \
+    --mount=type=bind,source=resources/workbuddy-pdf,target=/tmp/workbuddy-pdf \
+    --mount=type=bind,source=resources/workbuddy-format-extract,target=/tmp/workbuddy-format-extract \
+    --mount=type=bind,source=resources/format_extract_cli.cjs,target=/tmp/format_extract_cli.cjs \
     --mount=type=bind,source=resources/use_system_runtimes.sh,target=/tmp/use_system_runtimes.sh \
     --mount=type=bind,source=workbuddy_export.sh,target=/tmp/workbuddy_export.sh \
     --mount=type=bind,source=workbuddy_import.sh,target=/tmp/workbuddy_import.sh \
@@ -78,6 +81,7 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
         dunst \
         libdbus-glib-1-2 \
         git \
+        ghostscript \
         gsfonts \
         fonts-dejavu-core \
         fonts-dejavu-extra \
@@ -101,6 +105,7 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
         libgdk-pixbuf2.0-bin \
         libglib2.0-0 \
 		libgtk-3-0 \
+        libreoffice-writer \
 		libnotify4 \
 		libnss3 \
         libpango-1.0-0 \
@@ -120,12 +125,18 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
         npm \
         openssh-client \
         patch \
+        poppler-utils \
         python-is-python3 \
         python3 \
         python3-pip \
         python3-venv \
+        qpdf \
         ripgrep \
         shared-mime-info \
+        tesseract-ocr \
+        tesseract-ocr-chi-sim \
+        tesseract-ocr-deu \
+        tesseract-ocr-eng \
         unzip \
         wget \
         x11-xserver-utils \
@@ -136,6 +147,12 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
 		xdg-utils \
         xz-utils \
         zip &&\
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Installing workbuddy-pdf." &&\
+    install -o root -g root -m 0755 /tmp/workbuddy-pdf \
+      /usr/local/bin/workbuddy-pdf &&\
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Installing workbuddy-format-extract." &&\
+    install -o root -g root -m 0755 /tmp/workbuddy-format-extract \
+      /usr/local/bin/workbuddy-format-extract &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Cleaning apt caches." &&\
     apt-get -y clean &&\
     rm -rf /var/lib/apt/lists/* &&\
@@ -147,6 +164,11 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     /bin/bash /tmp/install_firefox_root.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Invoking WorkBuddy installing." &&\
     /bin/bash /tmp/install_workbuddy.sh &&\
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Restoring the format-extract CLI." &&\
+    install -d -o root -g root -m 0755 \
+      /opt/WorkBuddy/resources/app.asar.unpacked/resources/plugins/workbuddy-builtin/builtin-plugins/workbuddy-docx/skills/format-extract/dist &&\
+    install -o root -g root -m 0755 /tmp/format_extract_cli.cjs \
+      /opt/WorkBuddy/resources/app.asar.unpacked/resources/plugins/workbuddy-builtin/builtin-plugins/workbuddy-docx/skills/format-extract/dist/cli.cjs &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Creating the plain user." &&\
     useradd -m -s /bin/bash user &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Installing the WorkBuddy handoff tools." &&\
@@ -154,6 +176,11 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     install -o user -g user -m 0755 /tmp/workbuddy_import.sh /home/user/workbuddy_import.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Redirecting WorkBuddy's managed runtimes to the system versions." &&\
     /bin/bash /tmp/use_system_runtimes.sh &&\
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Exposing workbuddy-pdf to WorkBuddy." &&\
+    ln -sfn /usr/local/bin/workbuddy-pdf \
+      /home/user/.workbuddy/external-packages/pdf-cli/workbuddy-pdf &&\
+    chown -h user:user \
+      /home/user/.workbuddy/external-packages/pdf-cli/workbuddy-pdf &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Creating the user-owned npm global environment." &&\
     install -d -o user -g user -m 0755 "${NPM_CONFIG_PREFIX}/bin" "${NPM_CONFIG_PREFIX}/lib/node_modules" &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Installing optional Python packages into ${VIRTUAL_ENV}." &&\

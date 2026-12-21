@@ -149,6 +149,7 @@ record_npm_globals() {
 for cmd in bash env cat chmod chown stat install cp diff sed grep sort tee \
            dpkg-query setpriv python3 bwrap \
            git curl wget jq rg tar xz gzip patch ssh node npm \
+           libreoffice soffice workbuddy-format-extract \
            7z 7za 7zr zip unzip zipinfo funzip zipgrep zipcloak zipnote \
            zipsplit unzipsfx \
            dbus-daemon dbus-run-session rsvg-convert firefox; do
@@ -159,6 +160,7 @@ for cmd in bash env cat chmod chown stat install cp diff sed grep sort tee \
 done
 
 for pkg in python3 bubblewrap git curl wget jq ripgrep xz-utils patch openssh-client \
+           libreoffice-writer \
            7zip zip unzip \
            librsvg2-2 librsvg2-common librsvg2-bin dbus dbus-x11; do
   if [ -z "$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null || true)" ]; then
@@ -196,6 +198,7 @@ fi
 section "System"
 PRETTY_NAME="unknown"
 if [ -r /etc/os-release ]; then
+  # shellcheck disable=SC1091
   PRETTY_NAME="$(. /etc/os-release && printf '%s' "${PRETTY_NAME:-unknown}")"
 fi
 printf -- '- Linux distribution, %s, /etc/os-release\n' "$PRETTY_NAME" >> "$TMP"
@@ -307,17 +310,46 @@ record_dpkg "librsvg2-common" "librsvg2-common"
 record_dpkg "librsvg2-bin" "librsvg2-bin"
 
 # ---------------------------------------------------------------------------
+# PDF CLI
+# ---------------------------------------------------------------------------
+section "PDF CLI"
+record_cmd "workbuddy-pdf" yes workbuddy-pdf --version
+record_path "workbuddy-pdf executable" /usr/local/bin/workbuddy-pdf
+record_dpkg "poppler-utils" "poppler-utils"
+record_dpkg "qpdf" "qpdf"
+record_dpkg "ghostscript" "ghostscript"
+record_dpkg "tesseract-ocr" "tesseract-ocr"
+record_dpkg "tesseract-ocr-eng" "tesseract-ocr-eng"
+record_dpkg "tesseract-ocr-chi-sim" "tesseract-ocr-chi-sim"
+record_dpkg "tesseract-ocr-deu" "tesseract-ocr-deu"
+
+# ---------------------------------------------------------------------------
+# Format Extract CLI
+# ---------------------------------------------------------------------------
+section "Format Extract CLI"
+record_cmd "workbuddy-format-extract" yes workbuddy-format-extract --version
+record_path "workbuddy-format-extract executable" \
+  /usr/local/bin/workbuddy-format-extract
+record_path "format-extract node shim" \
+  /opt/WorkBuddy/resources/app.asar.unpacked/resources/plugins/workbuddy-builtin/builtin-plugins/workbuddy-docx/skills/format-extract/dist/cli.cjs
+record_cmd "LibreOffice" yes libreoffice --version
+record_cmd "LibreOffice headless launcher" yes soffice --version
+record_dpkg "libreoffice-writer" "libreoffice-writer"
+
+# ---------------------------------------------------------------------------
 # WorkBuddy CLI sandbox
 # ---------------------------------------------------------------------------
 section "WorkBuddy CLI Sandbox"
 printf -- '- Bubblewrap backend probe, installed but namespace-inactive, mode %s, /usr/bin/bwrap\n' "$BWRAP_MODE" >> "$TMP"
 record_cmd "Bubblewrap" yes bwrap --version
 record_dpkg "bubblewrap" "bubblewrap"
-printf -- '- CLI sandbox backend, bwrap probe with seccomp-only fallback\n' >> "$TMP"
-printf -- '- WB_SANDBOX_BACKEND, %s\n' "${WB_SANDBOX_BACKEND:-<unset>}" >> "$TMP"
-printf -- '- ENABLE_LINUX_SANDBOX_CLI, %s\n' "${ENABLE_LINUX_SANDBOX_CLI:-<unset>}" >> "$TMP"
-printf -- '- WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI, %s\n' "${WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI:-<unset>}" >> "$TMP"
-printf -- '- app.asar SHA256, %s\n' "$(sha256sum /opt/WorkBuddy/resources/app.asar 2>/dev/null | awk '{print $1}' || true)" >> "$TMP"
+{
+  printf -- '- CLI sandbox backend, bwrap probe with seccomp-only fallback\n'
+  printf -- '- WB_SANDBOX_BACKEND, %s\n' "${WB_SANDBOX_BACKEND:-<unset>}"
+  printf -- '- ENABLE_LINUX_SANDBOX_CLI, %s\n' "${ENABLE_LINUX_SANDBOX_CLI:-<unset>}"
+  printf -- '- WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI, %s\n' "${WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI:-<unset>}"
+  printf -- '- app.asar SHA256, %s\n' "$(sha256sum /opt/WorkBuddy/resources/app.asar 2>/dev/null | awk '{print $1}' || true)"
+} >> "$TMP"
 record_mode "Chromium sandbox helper mode" /opt/WorkBuddy/chrome-sandbox
 
 # ---------------------------------------------------------------------------

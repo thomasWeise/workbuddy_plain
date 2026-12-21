@@ -1,0 +1,806 @@
+#!/usr/bin/env python3
+"""Linux drop-in replacement for the WorkBuddy format-extract CLI."""
+# pylint: disable=invalid-name,too-many-branches,too-many-locals
+# pylint: disable=too-many-return-statements
+
+from __future__ import annotations
+
+import argparse
+import html
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import NoReturn
+from urllib.parse import quote, unquote
+
+VERSION = "linux-emulation-1"
+STYLE_PROPERTIES = {
+    "color",
+    "background-color",
+    "text-align",
+    "text-decoration",
+    "font-weight",
+    "font-style",
+    "max-width",
+}
+INHERITED_PROPERTIES = {
+    "color",
+    "background-color",
+    "text-decoration",
+    "font-weight",
+    "font-style",
+}
+VOID_TAGS = {"area", "base", "br", "col", "hr", "img", "input", "link", "meta"}
+SKIP_TAGS = {"head", "style", "script", "title", "meta", "link"}
+TRANSPARENT_TAGS = {"html", "body"}
+BLOCK_TAGS = {
+    "p",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "div",
+    "table",
+    "thead",
+    "tbody",
+    "tfoot",
+    "tr",
+    "td",
+    "th",
+    "ul",
+    "ol",
+    "li",
+    "blockquote",
+    "pre",
+    "hr",
+}
+CELL_TAGS = {"td", "th"}
+ALLOWED_TAGS = BLOCK_TAGS | {
+    "strong",
+    "em",
+    "span",
+    "a",
+    "br",
+    "img",
+    "code",
+}
+SIZE_MAP = {1: 10.0, 2: 13.0, 3: 16.0, 4: 18.0, 5: 24.0, 6: 32.0, 7: 48.0}
+FONT_SIZE_PATTERN = re.compile(r"font-size\s*:\s*([0-9.]+)\s*(pt|px)?", re.IGNORECASE)
+STYLE_BLOCK_PATTERN = re.compile(
+    r"<style[^>]*>(.*?)</style>",
+    re.IGNORECASE | re.DOTALL,
+)
+CSS_RULE_PATTERN = re.compile(r"([^{}]+)\{([^{}]*)\}", re.DOTALL)
+
+
+class CliError(Exception):
+    """A user-facing CLI error."""
+
+
+def fail(message: str) -> NoReturn:
+    """Raise a user-facing CLI error."""
+    raise CliError(message)
+
+
+@dataclass
+class Node:
+    """A minimal HTML element node."""
+
+    tag: str
+    attrs: dict[str, str] = field(default_factory=dict)
+    children: list[Node | str] = field(default_factory=list)
+
+
+def text_of(node: Node) -> str:
+    """Return the visible text below a node."""
+    parts: list[str] = []
+    for child in node.children:
+        if isinstance(child, str):
+            parts.append(child)
+        else:
+            parts.append(text_of(child))
+    return "".join(parts)
+
+
+def walk_nodes(nodes: list[Node | str]) -> list[Node]:
+    """Return every element node below a node list."""
+    found: list[Node] = []
+    for item in nodes:
+        if isinstance(item, str):
+            continue
+        found.append(item)
+        found.extend(walk_nodes(item.children))
+    return found
+
+
+class DocumentParser(HTMLParser):
+    """Parse LibreOffice HTML into a small sanitisation tree."""
+
+    def __init__(self) -> None:
+        """Initialise the parser state."""
+        super().__init__(convert_charrefs=True)
+        self.nodes: list[Node | str] = []
+        self.stack: list[Node] = []
+        self.skip_depth = 0
+        self.mismatches = 0
+
+    def append(self, node: Node) -> None:
+        """Append a node to the current parent."""
+        if self.stack:
+            self.stack[-1].children.append(node)
+        else:
+            self.nodes.append(node)
+
+    def handle_starttag(
+        self,
+        tag: str,
+        attrs: list[tuple[str, str | None]],
+    ) -> None:
+        """Handle an opening tag."""
+        name = tag.lower()
+        if name in TRANSPARENT_TAGS:
+            return
+        if name in SKIP_TAGS:
+            if name not in VOID_TAGS:
+                self.skip_depth += 1
+            return
+        if self.skip_depth:
+            return
+        values = {key.lower(): value or "" for key, value in attrs}
+        node = Node(name, values)
+        self.append(node)
+        if name not in VOID_TAGS:
+            self.stack.append(node)
+
+    def handle_startendtag(
+        self,
+        tag: str,
+        attrs: list[tuple[str, str | None]],
+    ) -> None:
+        """Handle a self-closing tag."""
+        self.handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag: str) -> None:
+        """Handle a closing tag."""
+        name = tag.lower()
+        if name in TRANSPARENT_TAGS:
+            return
+        if name in SKIP_TAGS:
+            if name not in VOID_TAGS and self.skip_depth:
+                self.skip_depth -= 1
+            return
+        if self.skip_depth:
+            return
+        for index in range(len(self.stack) - 1, -1, -1):
+            if self.stack[index].tag == name:
+                del self.stack[index:]
+                return
+        self.mismatches += 1
+
+    def handle_data(self, data: str) -> None:
+        """Handle a text node."""
+        if self.skip_depth:
+            return
+        cleaned = re.sub(r"\s+", " ", data)
+        if not cleaned:
+            return
+        if self.stack:
+            self.stack[-1].children.append(cleaned)
+        else:
+            self.nodes.append(cleaned)
+
+
+def parse_document(source: str) -> DocumentParser:
+    """Parse a complete HTML document."""
+    parser = DocumentParser()
+    parser.feed(source)
+    parser.close()
+    return parser
+
+
+def style_to_dict(raw: str) -> dict[str, str]:
+    """Parse a CSS declaration list into a dictionary."""
+    result: dict[str, str] = {}
+    for item in raw.split(";"):
+        if ":" not in item:
+            continue
+        key, value = item.split(":", 1)
+        result[key.strip().lower()] = value.strip()
+    return result
+
+
+def normalise_style_value(key: str, value: str) -> str | None:
+    """Return a whitelisted CSS value, or None when it should be dropped."""
+    compact = value.strip().lower()
+    if key in {"color", "background-color"}:
+        if compact in {"transparent", "inherit", "none"}:
+            return None
+        return compact
+    if key == "text-align":
+        if compact in {"start", "match-parent", "auto"}:
+            return None
+        if compact in {"left", "right", "center", "justify"}:
+            return compact
+        return None
+    if key == "text-decoration":
+        if "underline" in compact and "line-through" in compact:
+            return "underline line-through"
+        if "underline" in compact:
+            return "underline"
+        if "line-through" in compact:
+            return "line-through"
+        return None
+    if key == "font-weight":
+        if compact in {"bold", "700", "800", "900"}:
+            return "bold"
+        if compact in {"normal", "400"}:
+            return "normal"
+        return None
+    if key == "font-style":
+        if compact in {"italic", "oblique"}:
+            return "italic"
+        if compact == "normal":
+            return "normal"
+        return None
+    if key == "max-width":
+        if re.fullmatch(r"[0-9.]+(?:px|pt|in|cm|mm|%|em|rem)", compact):
+            return compact
+        return None
+    return None
+
+
+def clean_style(style: dict[str, str]) -> dict[str, str]:
+    """Keep only supported style properties and normalise their values."""
+    result: dict[str, str] = {}
+    for key, value in style.items():
+        if key not in STYLE_PROPERTIES:
+            continue
+        normalised = normalise_style_value(key, value)
+        if normalised is not None:
+            result[key] = normalised
+    return result
+
+
+def style_to_string(style: dict[str, str]) -> str:
+    """Render a style dictionary in a deterministic order."""
+    return ";".join(f"{key}:{style[key]}" for key in sorted(style))
+
+
+def head_styles(source: str) -> dict[str, dict[str, str]]:
+    """Extract simple CSS rules for block selectors from the document head."""
+    result: dict[str, dict[str, str]] = {}
+    for block in STYLE_BLOCK_PATTERN.findall(source):
+        for selector, body in CSS_RULE_PATTERN.findall(block):
+            for name in selector.split(","):
+                key = name.strip().lower()
+                if not re.fullmatch(r"(?:body|p|h[1-6])", key):
+                    continue
+                props = clean_style(style_to_dict(body))
+                if props:
+                    result[key] = props
+    return result
+
+
+def font_size_of(node: Node) -> float:
+    """Return the largest declared font size below a node."""
+    sizes: list[float] = []
+    for item in walk_nodes([node]):
+        raw = item.attrs.get("style", "")
+        match = FONT_SIZE_PATTERN.search(raw)
+        if match:
+            number = float(match.group(1))
+            sizes.append(number * 1.333 if match.group(2) == "px" else number)
+        raw_size = item.attrs.get("size", "")
+        if raw_size.isdigit():
+            key = int(raw_size)
+            sizes.append(SIZE_MAP.get(key, float(key)))
+    return max(sizes, default=0.0)
+
+
+def promote_title(nodes: list[Node | str]) -> None:
+    """Turn a large-font first paragraph into an h1 heading."""
+    for item in nodes:
+        if not isinstance(item, Node):
+            continue
+        if item.tag == "p" and text_of(item).strip():
+            if font_size_of(item) >= 18.0:
+                item.tag = "h1"
+            return
+        if item.tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+            return
+
+
+def node_style(
+    node: Node,
+    inherited: dict[str, str],
+    css: dict[str, dict[str, str]],
+) -> dict[str, str]:
+    """Build the style dictionary for one node."""
+    style: dict[str, str] = dict(inherited)
+    style.update(css.get(node.tag, {}))
+    style.update(clean_style(style_to_dict(node.attrs.get("style", ""))))
+    align = node.attrs.get("align", "").strip().lower()
+    if align in {"left", "right", "center", "justify"}:
+        style["text-align"] = align
+    bgcolor = node.attrs.get("bgcolor", "").strip()
+    if bgcolor:
+        style["background-color"] = bgcolor
+    color = node.attrs.get("color", "").strip()
+    if color:
+        style["color"] = color
+    tag = node.tag
+    if tag in {"b", "strong"}:
+        style["font-weight"] = "bold"
+    elif tag in {"i", "em"}:
+        style["font-style"] = "italic"
+    elif tag == "u":
+        style["text-decoration"] = "underline"
+    return clean_style(style)
+
+
+def inherited_subset(style: dict[str, str]) -> dict[str, str]:
+    """Return the style properties that should pass to inline children."""
+    return {key: value for key, value in style.items()
+            if key in INHERITED_PROPERTIES}
+
+
+def normalise_node(
+    node: Node,
+    css: dict[str, dict[str, str]],
+    inherited: dict[str, str] | None = None,
+) -> list[Node | str]:
+    """Sanitise one node and return replacement nodes."""
+    base = dict(inherited or {})
+    style = node_style(node, base, css)
+    tag = node.tag
+    target = tag
+    if tag in {"b", "strong"}:
+        target = "strong"
+    elif tag in {"i", "em"}:
+        target = "em"
+    elif tag in {"u", "font"}:
+        target = "span"
+
+    unwrapped = target not in ALLOWED_TAGS
+    if target == "span" and style == base and tag in {"font", "span"}:
+        unwrapped = True
+    if target == "span" and not style and tag == "u":
+        unwrapped = True
+    child_style = inherited_subset(style) if unwrapped else {}
+
+    children: list[Node | str] = []
+    for child in node.children:
+        if isinstance(child, str):
+            if child.strip():
+                children.append(child)
+            elif children:
+                children.append(" ")
+        else:
+            children.extend(normalise_node(child, css, child_style))
+
+    if unwrapped:
+        return children
+
+    if target in CELL_TAGS:
+        flat: list[Node | str] = []
+        for child in children:
+            if isinstance(child, Node) and child.tag == "p":
+                flat.extend(child.children)
+            else:
+                flat.append(child)
+        children = flat
+    if target not in ALLOWED_TAGS:
+        return children
+
+    attrs: dict[str, str] = {}
+    if target in CELL_TAGS:
+        for key in ("colspan", "rowspan"):
+            value = node.attrs.get(key, "")
+            if value.isdigit() and int(value) > 0:
+                attrs[key] = value
+    elif target == "img":
+        for key in ("src", "alt", "width", "height"):
+            value = node.attrs.get(key, "")
+            if value:
+                attrs[key] = value
+    elif target == "a":
+        href = node.attrs.get("href", "").strip()
+        if href.startswith(("http://", "https://", "mailto:", "#", "./", "../")):
+            attrs["href"] = href
+    if style:
+        attrs["style"] = style_to_string(style)
+    result = Node(target, attrs, children)
+    return [result]
+
+
+def normalise_tree(nodes: list[Node | str], css: dict[str, dict[str, str]]) -> None:
+    """Sanitise a parsed node tree in place."""
+    promote_title(nodes)
+    replacement: list[Node | str] = []
+    for item in nodes:
+        if isinstance(item, str):
+            if item.strip():
+                replacement.append(item)
+            continue
+        replacement.extend(normalise_node(item, css))
+    nodes[:] = replacement
+
+
+def render_nodes(nodes: list[Node | str]) -> str:
+    """Render a sanitised node tree to compact HTML."""
+    parts: list[str] = []
+    for item in nodes:
+        if isinstance(item, str):
+            parts.append(html.escape(item, quote=False))
+        else:
+            parts.append(render_node(item))
+    return "".join(parts)
+
+
+def render_node(node: Node) -> str:
+    """Render one sanitised element."""
+    attrs: list[str] = []
+    for key in ("colspan", "rowspan", "alt", "width", "height", "href", "src"):
+        if key in node.attrs:
+            value = html.escape(node.attrs[key], quote=True)
+            attrs.append(f' {key}="{value}"')
+    if "style" in node.attrs:
+        value = html.escape(node.attrs["style"], quote=True)
+        attrs.append(f' style="{value}"')
+    opening = f"<{node.tag}{''.join(attrs)}>"
+    if node.tag in VOID_TAGS:
+        return opening
+    body = render_nodes(node.children)
+    if node.tag == "span" and not body.strip():
+        return ""
+    return f"{opening}{body}</{node.tag}>"
+
+
+def article_html(nodes: list[Node | str]) -> str:
+    """Wrap sanitised nodes in the expected semantic article root."""
+    body = render_nodes(nodes)
+    return f'<article class="docx-content">{body}</article>\n'
+
+
+def image_base(raw: str) -> tuple[str, str]:
+    """Return the URL prefix and directory path for extracted images."""
+    text = raw.strip().replace("\\", "/")
+    leading_dot = text.startswith("./")
+    if leading_dot:
+        text = text[2:]
+    if not text or text.startswith("/") or "://" in text:
+        fail("--image-base-url must be a relative path")
+    parts = [part for part in text.split("/") if part]
+    if any(part in {".", ".."} for part in parts):
+        fail("--image-base-url must not contain . or ..")
+    directory = "/".join(parts) or "images"
+    prefix = "./" + directory if leading_dot else directory
+    return prefix, directory
+
+
+def rewrite_images(
+    nodes: list[Node | str],
+    source_dir: Path,
+    images_dir: Path,
+    prefix: str,
+    name_prefix: str,
+) -> None:
+    """Copy LibreOffice images into the output tree and rewrite their URLs."""
+    images_dir.mkdir(parents=True, exist_ok=True)
+    used: set[str] = set()
+    for node in walk_nodes(nodes):
+        if node.tag != "img":
+            continue
+        src = node.attrs.get("src", "")
+        if not src:
+            continue
+        source = source_dir / Path(unquote(src)).name
+        if not source.is_file():
+            fail(f"extracted image is missing: {source}")
+        name = f"{name_prefix}{source.name}"
+        candidate = name
+        counter = 1
+        while candidate in used:
+            candidate = f"{source.stem}-{counter}{source.suffix}"
+            counter += 1
+        used.add(candidate)
+        shutil.copyfile(source, images_dir / candidate)
+        node.attrs["src"] = f"{prefix}/{quote(candidate)}"
+        for key in ("name", "align", "hspace", "vspace", "border"):
+            node.attrs.pop(key, None)
+        if not node.attrs.get("alt"):
+            node.attrs["alt"] = ""
+
+
+def validate_docx(path: Path) -> None:
+    """Check that a path is a readable OOXML Word document."""
+    if not path.is_file():
+        fail(f"input document does not exist: {path}")
+    if not zipfile.is_zipfile(path):
+        fail(f"input is not a DOCX archive: {path}")
+    try:
+        with zipfile.ZipFile(path) as archive:
+            if "word/document.xml" not in archive.namelist():
+                fail(f"input is not a Word document: {path}")
+    except zipfile.BadZipFile as exc:
+        fail(f"corrupt DOCX archive: {path}: {exc}")
+
+
+def libreoffice_command() -> str:
+    """Return the available LibreOffice executable."""
+    for name in ("libreoffice", "soffice"):
+        path = shutil.which(name)
+        if path:
+            return path
+    fail("LibreOffice is not installed")
+
+
+def convert_one(
+    input_path: Path,
+    output_path: Path,
+    base_url: str,
+    name_prefix: str = "",
+) -> None:
+    """Convert one DOCX file to semantic HTML."""
+    validate_docx(input_path)
+    prefix, directory = image_base(base_url)
+    command = libreoffice_command()
+    with tempfile.TemporaryDirectory(prefix="workbuddy-format-extract-") as temp:
+        work = Path(temp)
+        profile = work / "lo-profile"
+        result = subprocess.run(
+            [
+                command,
+                "--headless",
+                "--norestore",
+                "--nodefault",
+                f"-env:UserInstallation={profile.as_uri()}",
+                "--convert-to",
+                "html:HTML (StarWriter)",
+                "--outdir",
+                str(work),
+                str(input_path),
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        if result.returncode != 0:
+            detail = result.stderr.strip() or result.stdout.strip()
+            fail(f"LibreOffice conversion failed: {detail}")
+        source_html = work / f"{input_path.stem}.html"
+        if not source_html.is_file():
+            matches = list(work.glob("*.html"))
+            if not matches:
+                fail("LibreOffice produced no HTML output")
+            source_html = matches[0]
+        source = source_html.read_text(encoding="utf-8", errors="replace")
+        parser = parse_document(source)
+        css = head_styles(source)
+        normalise_tree(parser.nodes, css)
+        rewrite_images(
+            parser.nodes,
+            source_html.parent,
+            output_path.parent / directory,
+            prefix,
+            name_prefix,
+        )
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(article_html(parser.nodes), encoding="utf-8")
+
+
+def convert(args: argparse.Namespace) -> int:
+    """Handle the convert subcommand."""
+    if args.input:
+        if not args.output:
+            fail("--output is required with --input")
+        convert_one(args.input, args.output, args.image_base_url)
+        print(f"wrote {args.output}")
+        return 0
+    if not args.output_dir:
+        fail("--output-dir is required with --input-dir")
+    if not args.input_dir.is_dir():
+        fail(f"input directory does not exist: {args.input_dir}")
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    documents = sorted(
+        path for path in args.input_dir.iterdir()
+        if path.is_file() and path.suffix.lower() == ".docx"
+    )
+    if not documents:
+        fail(f"no DOCX files found in {args.input_dir}")
+    for document in documents:
+        target = args.output_dir / f"{document.stem}.html"
+        convert_one(
+            document,
+            target,
+            args.image_base_url,
+            f"{document.stem}-",
+        )
+        print(f"wrote {target}")
+    return 0
+
+
+def collect_text(nodes: list[Node | str]) -> str:
+    """Return all visible text from a node tree."""
+    parts: list[str] = []
+    for item in nodes:
+        if isinstance(item, str):
+            parts.append(item)
+        else:
+            parts.append(collect_text(item.children))
+    return "".join(parts)
+
+
+def find_article(nodes: list[Node | str]) -> Node | None:
+    """Find the first semantic article root."""
+    for node in walk_nodes(nodes):
+        classes = node.attrs.get("class", "").split()
+        if node.tag == "article" and "docx-content" in classes:
+            return node
+    return None
+
+
+def check_table_marks(node: Node) -> bool:
+    """Check that merged-cell attributes are positive integers."""
+    for cell in walk_nodes(node.children):
+        if cell.tag not in CELL_TAGS:
+            continue
+        for key in ("colspan", "rowspan"):
+            value = cell.attrs.get(key)
+            if value is None:
+                continue
+            if not value.isdigit() or int(value) < 1:
+                return False
+    return True
+
+
+def assess(source: str) -> tuple[list[tuple[str, bool, str]], bool]:
+    """Run the five format-extract quality checks."""
+    parser = parse_document(source)
+    article = find_article(parser.nodes)
+    structure_ok = article is not None and parser.mismatches == 0
+    structure_detail = (
+        "article.docx-content root is present and tags are balanced"
+        if structure_ok
+        else "missing article.docx-content root or unbalanced tags"
+    )
+
+    text_chars = len(re.sub(r"\s+", "", collect_text(parser.nodes)))
+    markup_units = len(re.findall(r"<[^>]+>", source))
+    ratio = text_chars / max(1, markup_units)
+    ratio_ok = ratio >= 0.5
+    ratio_detail = f"text/markup ratio {ratio:.2f} characters per tag"
+
+    tables = [node for node in walk_nodes(parser.nodes) if node.tag == "table"]
+    table_ok = all(check_table_marks(table) for table in tables)
+    table_detail = f"{len(tables)} table(s) with valid merged-cell marks"
+
+    styles = re.findall(r"style\s*=\s*[\"']([^\"']*)[\"']", source, re.IGNORECASE)
+    properties = {
+        declaration.split(":", 1)[0].strip().lower()
+        for style in styles
+        for declaration in style.split(";")
+        if ":" in declaration
+    }
+    style_ok = properties <= STYLE_PROPERTIES
+    if style_ok:
+        style_detail = "only whitelisted CSS properties are used"
+    else:
+        bad = ", ".join(sorted(properties - STYLE_PROPERTIES))
+        style_detail = f"unsupported CSS properties: {bad}"
+
+    lower = source.lower()
+    spurious = re.findall(r"class\s*=\s*[\"']([^\"']*)[\"']", source, re.IGNORECASE)
+    empty_spans = re.search(r"<span[^>]*>\s*</span>", source, re.IGNORECASE | re.DOTALL)
+    noise_ok = (
+        "mso-" not in lower
+        and not any("mso" in value.lower() for value in spurious)
+        and empty_spans is None
+    )
+    noise_detail = (
+        "no mso attributes, Mso classes, or empty spans"
+        if noise_ok
+        else "Office-specific noise or empty spans remain"
+    )
+
+    checks = [
+        ("structure", structure_ok, structure_detail),
+        ("text_density", ratio_ok, ratio_detail),
+        ("tables", table_ok, table_detail),
+        ("style_whitelist", style_ok, style_detail),
+        ("denoise", noise_ok, noise_detail),
+    ]
+    return checks, all(ok for _, ok, _ in checks)
+
+
+def assess_command(args: argparse.Namespace) -> int:
+    """Handle the assess subcommand."""
+    if not args.html.is_file():
+        fail(f"HTML file does not exist: {args.html}")
+    source = args.html.read_text(encoding="utf-8", errors="replace")
+    checks, passed = assess(source)
+    lines = [
+        "# HTML Quality Assessment",
+        f"file: {args.html}",
+        f"timestamp: {datetime.now(UTC).isoformat()}",
+        f"overall: {'pass' if passed else 'fail'}",
+        "checks:",
+    ]
+    for name, ok, detail in checks:
+        lines.append(f"  - [{'PASS' if ok else 'FAIL'}] {name}: {detail}")
+    failed = sum(1 for _, ok, _ in checks if not ok)
+    lines.append(
+        f"summary: total={len(checks)} passed={len(checks) - failed} "
+        f"failed={failed} warnings=0",
+    )
+    report = "\n".join(lines) + "\n"
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(report, encoding="utf-8")
+    print(report, end="")
+    return 0 if passed else 1
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Construct the command-line parser."""
+    parser = argparse.ArgumentParser(
+        prog="workbuddy-format-extract",
+        description="Linux format-extract CLI backed by LibreOffice.",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {VERSION}",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    convert_parser = subparsers.add_parser("convert", help="convert DOCX to HTML")
+    source = convert_parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--input", type=Path, help="single DOCX file")
+    source.add_argument("--input-dir", type=Path, help="directory of DOCX files")
+    convert_parser.add_argument("--output", type=Path, help="single HTML output")
+    convert_parser.add_argument(
+        "--output-dir",
+        type=Path,
+        help="batch output directory",
+    )
+    convert_parser.add_argument(
+        "--image-base-url",
+        default="images",
+        help="relative image URL prefix (default: images)",
+    )
+    convert_parser.set_defaults(func=convert)
+
+    assess_parser = subparsers.add_parser("assess", help="assess converted HTML")
+    assess_parser.add_argument("html", type=Path, help="HTML file to assess")
+    assess_parser.add_argument("--output", type=Path, help="write report to file")
+    assess_parser.set_defaults(func=assess_command)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the CLI."""
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args))
+    except CliError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
