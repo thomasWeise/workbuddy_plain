@@ -111,6 +111,21 @@ check_modes() {
   done
 }
 
+check_no_bundled_pdf_cli() {
+  local skill_dir path
+  skill_dir=/opt/WorkBuddy/resources/app.asar.unpacked/resources/plugins/workbuddy-builtin/skills/workbuddy-pdf
+  for path in \
+      "$skill_dir/bin/linux-x86_64/workbuddy-pdf" \
+      "$skill_dir/bin/linux-arm64/workbuddy-pdf" \
+      "$skill_dir/bin/workbuddy-pdf"; do
+    if [ -e "$path" ] || [ -L "$path" ]; then
+      log "  REPLACEMENT CONFLICT FAIL: bundled PDF CLI found at $path"
+      return 1
+    fi
+    log "  REPLACEMENT CONFLICT OK: no bundled PDF CLI at $path"
+  done
+}
+
 dump_file() {
   local label="$1"
   local path="$2"
@@ -202,6 +217,8 @@ run_step "required_paths" check_paths \
   /usr/local/bin/workbuddy-format-extract \
   /opt/WorkBuddy/resources/app.asar.unpacked/resources/plugins/workbuddy-builtin/builtin-plugins/workbuddy-docx/skills/format-extract/dist/cli.cjs \
   "$VERSION_REPORT"
+
+run_step "replacement_conflicts" check_no_bundled_pdf_cli
 
 run_step "privilege_modes" check_modes \
   /opt/WorkBuddy/chrome-sandbox 755

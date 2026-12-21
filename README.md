@@ -574,13 +574,16 @@ The 1 GiB shared memory segment avoids GUI and browser stability problems.
 ### 5.14. Drop-in replacements for missing WorkBuddy CLI components
 *a) What we do.*
 The WorkBuddy PDF skill expects an external `pdf-cli` executable, but this WorkBuddy build ships no Linux artifact for it.
-We install our own drop-in replacement `/usr/local/bin/workbuddy-pdf` and symlink it into `/home/user/.workbuddy/external-packages/pdf-cli/workbuddy-pdf`.
+We install our drop-in replacement `/usr/local/bin/workbuddy-pdf` and symlink it into `/home/user/.workbuddy/external-packages/pdf-cli/workbuddy-pdf`.
 The replacement is a Bash script with small Python standard-library helpers.
 
 The `workbuddy-docx` format-extract skill expects `dist/cli.cjs`, but this file is missing from the shipped `.deb`.
-We install `/usr/local/bin/workbuddy-format-extract` and a small Node shim at that missing path.
+We install our drop-in replacement `/usr/local/bin/workbuddy-format-extract` and a small Node shim at that missing path.
 The Python CLI uses LibreOffice Writer in headless mode, extracts embedded images, and emits the semantic HTML expected by the existing skill.
-The Node shim only forwards arguments to that CLI using Node's built-in `child_process` module.
+The Node shim only forwards arguments to that CLI using built-in Node modules.
+The build checks that every path it writes is absent before installing the replacements.
+The post-build verifier also rejects bundled Linux PDF CLI candidates, which would otherwise take precedence over our `PATH` fallback.
+If a future WorkBuddy version ships any of these components, the build fails instead of overwriting a vendor file or silently using a vendor CLI.
 
 *b) Security implication.*
 We deliberately reroute two vendor skill calls to code that we control.

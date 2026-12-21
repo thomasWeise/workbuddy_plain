@@ -58,6 +58,19 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     --mount=type=bind,source=workbuddy_import.sh,target=/tmp/workbuddy_import.sh \
     --mount=type=bind,source=resources/verify_plain_build.sh,target=/tmp/verify_plain_build.sh \
     --mount=type=bind,source=resources/verify_plain_inner.sh,target=/tmp/verify_plain_inner.sh \
+    fail() { \
+      echo "FAIL: $*" >&2; \
+      exit 1; \
+    } &&\
+    assert_missing() { \
+      for path in "$@"; do \
+        [ ! -e "$path" ] && [ ! -L "$path" ] || \
+          fail "replacement target already exists: $path"; \
+      done; \
+    } &&\
+    assert_missing \
+      /usr/local/bin/workbuddy-pdf \
+      /usr/local/bin/workbuddy-format-extract &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Welcome to building the plain WorkBuddy Image." &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): First we update the apt-cache." &&\
     apt-get -y update &&\
@@ -165,10 +178,12 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Invoking WorkBuddy installing." &&\
     /bin/bash /tmp/install_workbuddy.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Restoring the format-extract CLI." &&\
-    install -d -o root -g root -m 0755 \
-      /opt/WorkBuddy/resources/app.asar.unpacked/resources/plugins/workbuddy-builtin/builtin-plugins/workbuddy-docx/skills/format-extract/dist &&\
+    format_skill_dir=/opt/WorkBuddy/resources/app.asar.unpacked/resources/plugins/workbuddy-builtin/builtin-plugins/workbuddy-docx/skills/format-extract &&\
+    [ ! -L "$format_skill_dir/dist" ] || fail "format-extract dist directory is a symlink: $format_skill_dir/dist" &&\
+    assert_missing "$format_skill_dir/dist/cli.cjs" &&\
+    install -d -o root -g root -m 0755 "$format_skill_dir/dist" &&\
     install -o root -g root -m 0755 /tmp/format_extract_cli.cjs \
-      /opt/WorkBuddy/resources/app.asar.unpacked/resources/plugins/workbuddy-builtin/builtin-plugins/workbuddy-docx/skills/format-extract/dist/cli.cjs &&\
+      "$format_skill_dir/dist/cli.cjs" &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Creating the plain user." &&\
     useradd -m -s /bin/bash user &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Installing the WorkBuddy handoff tools." &&\
@@ -177,6 +192,8 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Redirecting WorkBuddy's managed runtimes to the system versions." &&\
     /bin/bash /tmp/use_system_runtimes.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Exposing workbuddy-pdf to WorkBuddy." &&\
+    assert_missing \
+      /home/user/.workbuddy/external-packages/pdf-cli/workbuddy-pdf &&\
     ln -sfn /usr/local/bin/workbuddy-pdf \
       /home/user/.workbuddy/external-packages/pdf-cli/workbuddy-pdf &&\
     chown -h user:user \
