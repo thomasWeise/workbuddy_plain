@@ -215,6 +215,7 @@ run_step "required_paths" check_paths \
   /usr/local/bin/workbuddy-pdf \
   /home/user/.workbuddy/external-packages/pdf-cli/workbuddy-pdf \
   /usr/local/bin/workbuddy-format-extract \
+  /usr/local/libexec/wb-tests/sheetagent.sh \
   /opt/WorkBuddy/resources/app.asar.unpacked/resources/plugins/workbuddy-builtin/builtin-plugins/workbuddy-docx/skills/format-extract/dist/cli.cjs \
   /home/user/.local/bin/tar \
   /home/user/.local/bin/gzip \

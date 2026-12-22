@@ -43,6 +43,7 @@ COPY resources/filesystem_watchdog.sh /usr/local/bin/filesystem_watchdog.sh
 COPY resources/start_session.sh /usr/local/bin/start_session.sh
 COPY resources/start_workbuddy.sh /usr/local/bin/start_workbuddy.sh
 COPY resources/use_system_runtimes.sh /usr/local/bin/use_system_runtimes.sh
+COPY resources/mcp_tests/sheetagent.sh /usr/local/libexec/wb-tests/sheetagent.sh
 
 RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     --mount=type=bind,source=firefox.tar.xz,target=/tmp/firefox.tar.xz \
@@ -51,6 +52,7 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     --mount=type=bind,source=resources/install_firefox_root.sh,target=/tmp/install_firefox_root.sh \
     --mount=type=bind,source=resources/install_firefox_user.sh,target=/tmp/install_firefox_user.sh \
     --mount=type=bind,source=resources/install_workbuddy.sh,target=/tmp/install_workbuddy.sh \
+    --mount=type=bind,source=resources/fix_sheetagent_mcp.sh,target=/tmp/fix_sheetagent_mcp.sh \
     --mount=type=bind,source=resources/record_versions.sh,target=/tmp/record_versions.sh \
     --mount=type=bind,source=resources/fix_sandbox_tools.sh,target=/tmp/fix_sandbox_tools.sh \
     --mount=type=bind,source=resources/sandbox_tar_wrapper.py,target=/tmp/sandbox_tar_wrapper.py \
@@ -182,6 +184,8 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     /bin/bash /tmp/install_firefox_root.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Invoking WorkBuddy installing." &&\
     /bin/bash /tmp/install_workbuddy.sh &&\
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Deduplicating workbuddy-sheetagent search results." &&\
+    /bin/bash /tmp/fix_sheetagent_mcp.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Restoring the format-extract CLI." &&\
     format_skill_dir=/opt/WorkBuddy/resources/app.asar.unpacked/resources/plugins/workbuddy-builtin/builtin-plugins/workbuddy-docx/skills/format-extract &&\
     [ ! -L "$format_skill_dir/dist" ] || fail "format-extract dist directory is a symlink: $format_skill_dir/dist" &&\
@@ -215,6 +219,7 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     chmod +x /usr/local/bin/filesystem_watchdog.sh &&\
     chmod +x /usr/local/bin/start_session.sh &&\
     chmod +x /usr/local/bin/start_workbuddy.sh &&\
+    chmod 0755 /usr/local/libexec/wb-tests/sheetagent.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Setting up Firefox for user account." &&\
     su user -c "/bin/bash /tmp/install_firefox_user.sh" &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Done with the software installation. Now creating workspace directory." &&\

@@ -109,6 +109,7 @@ Use `tdoc-orchestrator` to convert documents into formatted DOCX deliverables.
 Use `workbuddy-local-office-edit` to edit local Office and WPS files through the editor SDK.
 Use `workbuddy-pptx` to create slide decks from outlines and data.
 Use `workbuddy-sheetagent` to read, analyze, and write spreadsheets.
+The build applies a small deduplication fix so `search_data` does not return duplicate rows; its regression test is installed at `/usr/local/libexec/wb-tests/sheetagent.sh` and runs during build and post-build verification.
 Use `tencent-xmind` to create and edit mind maps.
 Use `library` to organize notes, documents, tables, and saved pages in WorkBuddy spaces.
 Use `skill-creator` to author new skills.
@@ -547,6 +548,7 @@ Runtime detection avoids pinning package-versioned paths.
 ### 5.12. Build-time and post-build verification guard regressions (low)
 *a) What we do.*
 The Docker build verifies commands, packages, paths, modes, capabilities, environment markers, runtime aliases, venv tooling, npm prefix, and version reporting.
+It also runs the `workbuddy-sheetagent` deduplication regression against the patched plugin.
 The GitHub Actions workflow repeats verification in a fresh container.
 
 *b) Security implication.*

@@ -15,6 +15,7 @@ WB_CLI="/opt/WorkBuddy/resources/app.asar.unpacked/cli/bin/codebuddy"
 FORMAT_SKILL="/opt/WorkBuddy/resources/app.asar.unpacked/resources/plugins/workbuddy-builtin/builtin-plugins/workbuddy-docx/skills/format-extract"
 FORMAT_RUNPY="$FORMAT_SKILL/run.py"
 FORMAT_SHIM="$FORMAT_SKILL/dist/cli.cjs"
+SHEETAGENT_TEST="/usr/local/libexec/wb-tests/sheetagent.sh"
 CURRENT_STEP="startup"
 PASSED_STEPS=()
 SKIPPED_STEPS=()
@@ -651,6 +652,14 @@ check_workbuddy_paths() {
   [ "$sandbox_mode" = "755" ] || { echo "FAIL: /opt/WorkBuddy/chrome-sandbox mode is '$sandbox_mode', expected 755"; return 1; }
   echo "OK: Chromium sandbox helper is not setuid (mode 755)"
   echo "OK: WorkBuddy and Firefox executables"
+}
+
+test_sheetagent_dedupe() {
+  [ -f "$SHEETAGENT_TEST" ] || { echo "FAIL: missing $SHEETAGENT_TEST"; return 1; }
+  # shellcheck source=/usr/local/libexec/wb-tests/sheetagent.sh
+  # shellcheck disable=SC1091
+  source "$SHEETAGENT_TEST"
+  mcp_specific_sheetagent workbuddy-sheetagent /dev/null
 }
 
 check_workbuddy_launch_flags() {
@@ -1374,6 +1383,7 @@ run_step "format_extract_cli_functional" test_format_extract_cli
 run_step "ssh_functional" test_ssh
 run_step "desktop_commands" check_desktop_commands
 run_step "workbuddy_paths" check_workbuddy_paths
+run_step "sheetagent_dedupe" test_sheetagent_dedupe
 run_step "workbuddy_launch_flags" check_workbuddy_launch_flags
 run_step "managed_runtimes" check_managed_runtimes
 run_step "managed_python_uses_venv" managed_python_uses_venv

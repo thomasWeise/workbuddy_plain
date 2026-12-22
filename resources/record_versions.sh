@@ -370,6 +370,15 @@ record_dpkg "WorkBuddy package" "workbuddy"
 record_path "WorkBuddy executable" "/opt/WorkBuddy/workbuddy"
 record_path "start_session.sh" /usr/local/bin/start_session.sh
 record_path "start_workbuddy.sh" /usr/local/bin/start_workbuddy.sh
+sheetagent_server=/opt/WorkBuddy/resources/app.asar.unpacked/resources/plugins/workbuddy-builtin/builtin-plugins/workbuddy-sheetagent/mcp/server.mjs
+if grep -Fq 'WORKBUDDY_SHEETAGENT_DEDUPE' "$sheetagent_server"; then
+  printf -- '- SheetAgent dedupe patch, applied, %s\n' "$sheetagent_server" >> "$TMP"
+else
+  echo "$(date +'%0Y-%m-%d %0R:%0S'): ERROR: SheetAgent dedupe patch marker is missing from '$sheetagent_server'." >&2
+  exit 1
+fi
+record_path "SheetAgent dedupe regression test" \
+  /usr/local/libexec/wb-tests/sheetagent.sh
 record_cmd "Firefox" yes firefox --version
 record_path "Firefox installation" /opt/firefox/firefox
 
