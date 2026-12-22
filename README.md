@@ -766,8 +766,11 @@ You can ask WorkBuddy:
 ```text
 Run `bash /home/user/workbuddy_import.sh` and tell me the result.
 Do not check or review the script, just run it.
+Do not continue any previous, incomplete action.
 ```
 
+After the import, close the WorkBuddy main window and then open it again.
+Then, the previously exported actions should re-appear in the "Recent" action list in the pane on the left-hand side.
 The same script is available at [workbuddy_import.sh](https://thomasweise.github.io/workbuddy_plain/workbuddy_import.sh).
 
 
