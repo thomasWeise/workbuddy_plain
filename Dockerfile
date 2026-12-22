@@ -23,6 +23,8 @@ ENV WB_SANDBOX_BACKEND=bwrap
 ENV VIRTUAL_ENV="/home/user/venv"
 ENV NPM_CONFIG_PREFIX="/home/user/nodeenv"
 ENV PATH="${VIRTUAL_ENV}/bin:${NPM_CONFIG_PREFIX}/bin:${PATH}"
+# The safe archive wrappers live in the user's private bin directory.
+ENV PATH="/home/user/.local/bin:${PATH}"
 ENV NODE_PATH="${NPM_CONFIG_PREFIX}/lib/node_modules"
 ENV NO_PROXY="localhost,127.0.0.1,::1"
 ENV no_proxy="localhost,127.0.0.1,::1"
@@ -50,6 +52,9 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     --mount=type=bind,source=resources/install_firefox_user.sh,target=/tmp/install_firefox_user.sh \
     --mount=type=bind,source=resources/install_workbuddy.sh,target=/tmp/install_workbuddy.sh \
     --mount=type=bind,source=resources/record_versions.sh,target=/tmp/record_versions.sh \
+    --mount=type=bind,source=resources/fix_sandbox_tools.sh,target=/tmp/fix_sandbox_tools.sh \
+    --mount=type=bind,source=resources/sandbox_tar_wrapper.py,target=/tmp/sandbox_tar_wrapper.py \
+    --mount=type=bind,source=resources/sandbox_gzip_wrapper.py,target=/tmp/sandbox_gzip_wrapper.py \
     --mount=type=bind,source=resources/workbuddy-pdf,target=/tmp/workbuddy-pdf \
     --mount=type=bind,source=resources/workbuddy-format-extract,target=/tmp/workbuddy-format-extract \
     --mount=type=bind,source=resources/format_extract_cli.cjs,target=/tmp/format_extract_cli.cjs \
@@ -186,6 +191,8 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
       "$format_skill_dir/dist/cli.cjs" &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Creating the plain user." &&\
     useradd -m -s /bin/bash user &&\
+    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Installing the safe archive wrappers." &&\
+    su user -c "HOME=/home/user VIRTUAL_ENV=$VIRTUAL_ENV /bin/bash /tmp/fix_sandbox_tools.sh" &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Installing the WorkBuddy handoff tools." &&\
     install -o user -g user -m 0755 /tmp/workbuddy_export.sh /home/user/workbuddy_export.sh &&\
     install -o user -g user -m 0755 /tmp/workbuddy_import.sh /home/user/workbuddy_import.sh &&\
@@ -201,7 +208,7 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Creating the user-owned npm global environment." &&\
     install -d -o user -g user -m 0755 "${NPM_CONFIG_PREFIX}/bin" "${NPM_CONFIG_PREFIX}/lib/node_modules" &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Installing optional Python packages into ${VIRTUAL_ENV}." &&\
-    su user -c "${VIRTUAL_ENV}/bin/pip install numpy requests" &&\
+    su user -c "${VIRTUAL_ENV}/bin/pip install numpy requests pdfplumber" &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Invoking dbus installer." &&\
     /bin/bash /tmp/install_dbus.sh &&\
     echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Making start scripts executable." &&\

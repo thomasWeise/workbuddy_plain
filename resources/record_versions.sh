@@ -238,6 +238,8 @@ record_path "zipinfo" /usr/bin/zipinfo
 record_path "funzip" /usr/bin/funzip
 record_path "zipgrep" /usr/bin/zipgrep
 record_path "unzipsfx" /usr/bin/unzipsfx
+record_path "sandbox tar wrapper" /home/user/.local/bin/tar
+record_path "sandbox gzip wrapper" /home/user/.local/bin/gzip
 
 record_cmd "Python 3" yes python3 --version
 record_dpkg "python3" "python3"
@@ -315,6 +317,14 @@ record_dpkg "librsvg2-bin" "librsvg2-bin"
 section "PDF CLI"
 record_cmd "workbuddy-pdf" yes workbuddy-pdf --version
 record_path "workbuddy-pdf executable" /usr/local/bin/workbuddy-pdf
+venv_python="${VIRTUAL_ENV:-/home/user/venv}/bin/python3"
+pdfplumber_version="$("$venv_python" -c 'import importlib.metadata; print(importlib.metadata.version("pdfplumber"))' 2>/dev/null || true)"
+if [ -n "$pdfplumber_version" ]; then
+  printf -- '- pdfplumber, %s, %s\n' "$pdfplumber_version" "$venv_python" >> "$TMP"
+else
+  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: pdfplumber is missing in the Python venv." >&2
+  exit 1
+fi
 record_dpkg "poppler-utils" "poppler-utils"
 record_dpkg "qpdf" "qpdf"
 record_dpkg "ghostscript" "ghostscript"

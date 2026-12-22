@@ -402,6 +402,105 @@ test_tar_xz_gzip_tools() {
   echo "OK: tar, xz, gzip"
 }
 
+test_safe_archive_wrappers() {
+  local bin="$HOME/.local/bin"
+  local libexec="$HOME/.local/libexec/wb-sandbox-tools"
+  local tar_wrapper="$bin/tar"
+  local gzip_wrapper="$bin/gzip"
+  local marker="fix_sandbox_tools.sh: safe archive wrapper"
+  local scratch="$WORK/wrappers"
+  local rc=0
+
+  [ -x "$tar_wrapper" ] || { echo "FAIL: tar wrapper missing at $tar_wrapper"; return 1; }
+  [ -x "$gzip_wrapper" ] || { echo "FAIL: gzip wrapper missing at $gzip_wrapper"; return 1; }
+  [ -f "$libexec/sandbox_tar_wrapper.py" ] || {
+    echo "FAIL: installed tar wrapper script is missing"
+    return 1
+  }
+  [ -f "$libexec/sandbox_gzip_wrapper.py" ] || {
+    echo "FAIL: installed gzip wrapper script is missing"
+    return 1
+  }
+  grep -Fq "$marker" "$tar_wrapper" || {
+    echo "FAIL: tar wrapper marker is missing"
+    return 1
+  }
+  grep -Fq "$marker" "$gzip_wrapper" || {
+    echo "FAIL: gzip wrapper marker is missing"
+    return 1
+  }
+  grep -Fqx '#!/usr/bin/env python3' "$libexec/sandbox_tar_wrapper.py" || {
+    echo "FAIL: installed tar wrapper has no python3 shebang"
+    return 1
+  }
+  grep -Fqx '#!/usr/bin/env python3' "$libexec/sandbox_gzip_wrapper.py" || {
+    echo "FAIL: installed gzip wrapper has no python3 shebang"
+    return 1
+  }
+
+  mkdir -p "$scratch/src" "$scratch/out" || return 1
+  printf 'wrapper-roundtrip-ok\n' > "$scratch/src/content.txt" || return 1
+  "$tar_wrapper" -cJf "$scratch/archive.tar.xz" -C "$scratch/src" content.txt || {
+    echo "FAIL: tar wrapper could not create a safe archive"
+    return 1
+  }
+  "$tar_wrapper" -xJf "$scratch/archive.tar.xz" -C "$scratch/out" || {
+    echo "FAIL: tar wrapper could not safely extract an archive"
+    return 1
+  }
+  cmp -s "$scratch/src/content.txt" "$scratch/out/content.txt" || {
+    echo "FAIL: tar wrapper round-trip content mismatch"
+    return 1
+  }
+
+  cat > "$scratch/fake-tar" <<'EOF'
+#!/bin/sh
+touch "$WB_TAR_SENTINEL"
+EOF
+  chmod 0755 "$scratch/fake-tar"
+  WB_REAL_TAR="$scratch/fake-tar" \
+    WB_TAR_SENTINEL="$scratch/tar-was-invoked" \
+    "$tar_wrapper" -xf "$scratch/archive.tar.xz" -C /etc \
+    > "$scratch/reject.out" 2> "$scratch/reject.err" || rc=$?
+  [ "$rc" -ne 0 ] || {
+    echo "FAIL: tar wrapper accepted an out-of-scope -C /etc target"
+    return 1
+  }
+  [ "$rc" -eq 2 ] || {
+    echo "FAIL: tar wrapper returned '$rc' instead of 2 for -C /etc"
+    return 1
+  }
+  [ ! -e "$scratch/tar-was-invoked" ] || {
+    echo "FAIL: the real tar was invoked for an out-of-scope -C /etc target"
+    return 1
+  }
+  grep -Fq "rejecting" "$scratch/reject.err" || {
+    echo "FAIL: tar wrapper gave no rejection message for -C /etc"
+    return 1
+  }
+
+  cp "$scratch/src/content.txt" "$scratch/v.txt" || return 1
+  rc=0
+  "$gzip_wrapper" -v "$scratch/v.txt" > "$scratch/gzip.out" 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] || {
+    echo "FAIL: gzip wrapper returned '$rc' for verbose compression"
+    return 1
+  }
+  [ -s "$scratch/v.txt.gz" ] || {
+    echo "FAIL: gzip wrapper did not produce a non-empty archive"
+    return 1
+  }
+  "$gzip_wrapper" -dc "$scratch/v.txt.gz" > "$scratch/decompressed.txt" || {
+    echo "FAIL: gzip wrapper could not decompress its own archive"
+    return 1
+  }
+  cmp -s "$scratch/src/content.txt" "$scratch/decompressed.txt" || {
+    echo "FAIL: gzip wrapper round-trip content mismatch"
+    return 1
+  }
+  echo "OK: safe tar and gzip wrappers"
+}
+
 test_7z_tools() {
   local cmd archive out
   printf '7z-content\n' > "$WORK/7z.txt" || return 1
@@ -784,6 +883,10 @@ test_pdf_cli() {
   local txt="$WORK/pdf-output.txt"
   local pngdir="$WORK/pdf-pages"
   local struct="$WORK/pdf-structure.json"
+  local table_ps="$WORK/pdf-table.ps"
+  local table_pdf="$WORK/pdf-table.pdf"
+  local tabledir="$WORK/pdf-tables"
+  local tables_json="$tabledir/tables.json"
 
   gs -q -dNOPAUSE -dBATCH -sDEVICE=pdfwrite \
     -sOutputFile="$pdf" -c \
@@ -818,6 +921,82 @@ path = Path(sys.argv[1])
 data = json.loads(path.read_text(encoding="utf-8"))
 assert data["pages"], data
 PY
+  python3 - <<'PY' || return 1
+# ruff: noqa: RUF100
+# flake8: noqa: D100, D103, E402, E501, LN001, LN002, PT018, TRY003
+# pylint: disable=line-too-long,missing-module-docstring,missing-function-docstring
+# pylint: disable=redefined-outer-name,invalid-name,no-member,no-value-for-parameter
+# pylint: disable=protected-access
+"""Assert that pdfplumber is available for PDF table extraction."""
+import importlib.metadata
+
+version = importlib.metadata.version("pdfplumber")
+assert version, version
+PY
+  cat > "$table_ps" <<'PS'
+%!PS
+/Helvetica findfont 10 scalefont setfont
+75 735 moveto (Item) show
+160 735 moveto (Qty) show
+220 735 moveto (Price) show
+75 720 moveto (Product A) show
+160 720 moveto (12) show
+220 720 moveto (3.50) show
+75 705 moveto (Product B) show
+160 705 moveto (7) show
+220 705 moveto (2.25) show
+newpath
+70 742 moveto 280 742 lineto stroke
+70 727 moveto 280 727 lineto stroke
+70 712 moveto 280 712 lineto stroke
+70 697 moveto 280 697 lineto stroke
+70 697 moveto 70 747 lineto stroke
+155 697 moveto 155 747 lineto stroke
+215 697 moveto 215 747 lineto stroke
+280 697 moveto 280 747 lineto stroke
+showpage
+PS
+  gs -q -dNOPAUSE -dBATCH -sDEVICE=pdfwrite \
+    -sOutputFile="$table_pdf" "$table_ps" >/dev/null || {
+    echo "FAIL: Ghostscript could not create a table test PDF"
+    return 1
+  }
+  workbuddy-pdf "$table_pdf" "$tabledir" -f table --table-format json -q || {
+    echo "FAIL: workbuddy-pdf table extraction"
+    return 1
+  }
+  python3 - "$tables_json" <<'PY' || return 1
+# ruff: noqa: RUF100
+# flake8: noqa: D100, D103, E402, E501, LN001, LN002, PT018, TRY003
+# pylint: disable=line-too-long,missing-module-docstring,missing-function-docstring
+# pylint: disable=redefined-outer-name,invalid-name,no-member,no-value-for-parameter
+# pylint: disable=protected-access
+"""Validate the generated table JSON."""
+import json
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+data = json.loads(path.read_text(encoding="utf-8"))
+cells = {
+    cell
+    for table in data["tables"]
+    for row in table["rows"]
+    for cell in row
+}
+expected = {
+    "Item",
+    "Qty",
+    "Price",
+    "Product A",
+    "12",
+    "3.50",
+    "Product B",
+    "7",
+    "2.25",
+}
+assert expected <= cells, (expected - cells, cells)
+PY
   workbuddy-pdf "$pdf" "$pngdir" -f png --dpi 36 -q || {
     echo "FAIL: workbuddy-pdf page rendering"
     return 1
@@ -827,7 +1006,7 @@ PY
     echo "FAIL: workbuddy-pdf produced no page image"
     return 1
   }
-  echo "OK: workbuddy-pdf, Poppler, qpdf, and Ghostscript"
+  echo "OK: workbuddy-pdf, pdfplumber, Poppler, qpdf, and Ghostscript"
 }
 
 test_format_extract_cli() {
@@ -1186,6 +1365,7 @@ run_step "git_functional" test_git
 run_step "curl_wget_functional" test_curl_wget
 run_step "jq_ripgrep_functional" test_jq_ripgrep
 run_step "archive_tools_functional" test_archive_tools
+run_step "safe_archive_wrappers" test_safe_archive_wrappers
 run_step "patch_functional" test_patch
 run_step "node_npm_functional" test_node_npm
 run_step "rsvg_functional" test_rsvg

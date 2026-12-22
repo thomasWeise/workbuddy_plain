@@ -5,7 +5,7 @@
 set -Eeuo pipefail
 
 PROG="${0##*/}"
-VERSION="linux-emulation-2"
+VERSION="linux-emulation-3"
 FORMAT=""
 INPUT=""
 OUTPUT=""
@@ -260,7 +260,35 @@ extract_text() {
   pdftotext -enc UTF-8 -layout "$PDF_FILE" "$destination" ||
     die 5 "text extraction failed"
   if ! grep -q '[^[:space:]]' "$destination"; then
-    log "no text layer found; falling back to OCR"
+    log "no Poppler text layer found; trying pdfplumber"
+    "$PYTHON_BIN" - "$PDF_FILE" "$destination" <<'PY' || true
+# ruff: noqa: RUF100
+# flake8: noqa: D100, D103, E402, E501, LN001, LN002, PT018, TRY003
+# pylint: disable=line-too-long,missing-module-docstring,missing-function-docstring
+# pylint: disable=redefined-outer-name,invalid-name,no-member,no-value-for-parameter
+# pylint: disable=protected-access
+"""Extract text with pdfplumber when Poppler finds no text layer."""
+import sys
+from pathlib import Path
+
+try:
+    import pdfplumber
+except ImportError as exc:
+    raise SystemExit(3) from exc
+
+source = Path(sys.argv[1])
+target = Path(sys.argv[2])
+chunks: list[str] = []
+with pdfplumber.open(source) as pdf:
+    for page in pdf.pages:
+        chunks.append(page.extract_text() or "")
+target.write_text("\f".join(chunks), encoding="utf-8")
+if not target.read_text(encoding="utf-8").strip():
+    raise SystemExit(3)
+PY
+  fi
+  if ! grep -q '[^[:space:]]' "$destination"; then
+    log "no extractable text layer found; falling back to OCR"
     ocr_text "$destination"
   fi
 }
@@ -373,6 +401,74 @@ target.write_text(
 )
 PY
   else
+    if "$PYTHON_BIN" - "$PDF_FILE" "$destination" <<'PY'
+# ruff: noqa: RUF100
+# flake8: noqa: D100, D103, E402, E501, LN001, LN002, PT018, TRY003
+# pylint: disable=line-too-long,missing-module-docstring,missing-function-docstring
+# pylint: disable=redefined-outer-name,invalid-name,no-member,no-value-for-parameter
+# pylint: disable=protected-access
+"""Build structure JSON with pdfplumber when Poppler has no word boxes."""
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+try:
+    import pdfplumber
+except ImportError as exc:
+    raise SystemExit(3) from exc
+
+source = Path(sys.argv[1])
+target = Path(sys.argv[2])
+pages: list[dict[str, Any]] = []
+with pdfplumber.open(source) as pdf:
+    for number, page in enumerate(pdf.pages, 1):
+        groups: dict[float, list[dict[str, Any]]] = {}
+        for word in page.extract_words() or []:
+            key = round(float(word["top"]), 1)
+            groups.setdefault(key, []).append(word)
+        lines: list[dict[str, Any]] = []
+        for key in sorted(groups):
+            group = sorted(groups[key], key=lambda item: float(item["x0"]))
+            words: list[dict[str, Any]] = []
+            for word in group:
+                box = [
+                    float(word["x0"]),
+                    float(word["top"]),
+                    float(word["x1"]),
+                    float(word["bottom"]),
+                ]
+                words.append({"text": str(word["text"]), "bbox": box})
+            lines.append(
+                {
+                    "bbox": [
+                        min(word["bbox"][0] for word in words),
+                        min(word["bbox"][1] for word in words),
+                        max(word["bbox"][2] for word in words),
+                        max(word["bbox"][3] for word in words),
+                    ],
+                    "text": " ".join(word["text"] for word in words),
+                    "words": words,
+                },
+            )
+        pages.append(
+            {
+                "page": number,
+                "width": float(page.width),
+                "height": float(page.height),
+                "lines": lines,
+            },
+        )
+if not any(page["lines"] for page in pages):
+    raise SystemExit(3)
+target.write_text(
+    json.dumps({"pages": pages}, ensure_ascii=False, indent=2) + "\n",
+    encoding="utf-8",
+)
+PY
+    then
+      return 0
+    fi
     extract_text "$TMP_DIR/structure.txt"
     "$PYTHON_BIN" - "$TMP_DIR/structure.txt" \
       "$destination" <<'PY'
@@ -408,6 +504,87 @@ target.write_text(
 )
 PY
   fi
+}
+
+write_tables_pdfplumber() {
+  local pdf="$1"
+  local destination="$2"
+  local table_format="$3"
+  "$PYTHON_BIN" - "$pdf" "$destination" "$table_format" <<'PY'
+# ruff: noqa: RUF100
+# flake8: noqa: D100, D103, E402, E501, LN001, LN002, PT018, TRY003
+# pylint: disable=line-too-long,missing-module-docstring,missing-function-docstring
+# pylint: disable=redefined-outer-name,invalid-name,no-member,no-value-for-parameter
+# pylint: disable=protected-access
+"""Extract tables with pdfplumber and normalize them to the CLI schema."""
+import csv
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+try:
+    import pdfplumber
+except ImportError as exc:
+    raise SystemExit(3) from exc
+
+source = Path(sys.argv[1])
+target = Path(sys.argv[2])
+table_format = sys.argv[3]
+
+
+def clean(cell: Any) -> str:
+    """Collapse whitespace in one table cell."""
+    return re.sub(r"\s+", " ", "" if cell is None else str(cell)).strip()
+
+
+def normalize_row(row: list[Any]) -> list[list[str]]:
+    """Split a pdfplumber row into one or more normalized output rows."""
+    raw = ["" if cell is None else str(cell) for cell in row]
+    counts = [len(cell.splitlines()) or 1 for cell in raw]
+    if len(set(counts)) == 1 and counts[0] > 1:
+        candidates = [
+            [clean(cell.splitlines()[index]) for cell in raw]
+            for index in range(counts[0])
+        ]
+    else:
+        candidates = [[clean(cell) for cell in raw]]
+    return [
+        candidate
+        for candidate in candidates
+        if sum(1 for cell in candidate if cell) >= 2
+    ]
+
+
+tables: list[dict[str, Any]] = []
+with pdfplumber.open(source) as pdf:
+    for page_number, page in enumerate(pdf.pages, 1):
+        rows: list[list[str]] = []
+        for raw_table in page.extract_tables() or []:
+            for raw_row in raw_table:
+                rows.extend(normalize_row(raw_row))
+        if len(rows) >= 2 and max(len(row) for row in rows) >= 2:
+            tables.append({"page": page_number, "rows": rows})
+if not tables:
+    raise SystemExit(3)
+
+if table_format == "json":
+    target.write_text(
+        json.dumps({"tables": tables}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+else:
+    with target.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["page", "row", "column", "cell"])
+        for table in tables:
+            for row_number, row in enumerate(table["rows"], 1):
+                for column_number, cell in enumerate(row, 1):
+                    writer.writerow(
+                        [table["page"], row_number, column_number, cell],
+                    )
+PY
 }
 
 write_tables() {
@@ -517,9 +694,13 @@ case "$FORMAT" in
     else
       table_file="$OUTPUT/tables.csv"
     fi
-    extract_text "$TMP_DIR/layout.txt"
-    write_tables "$TMP_DIR/layout.txt" "$table_file" \
-      "$TABLE_FORMAT" || die 5 "table extraction failed"
+    if ! write_tables_pdfplumber "$PDF_FILE" "$table_file" \
+        "$TABLE_FORMAT"; then
+      log "pdfplumber found no usable tables; using the layout fallback"
+      extract_text "$TMP_DIR/layout.txt"
+      write_tables "$TMP_DIR/layout.txt" "$table_file" \
+        "$TABLE_FORMAT" || die 5 "table extraction failed"
+    fi
     ;;
   png)
     ensure_empty_dir "$OUTPUT"

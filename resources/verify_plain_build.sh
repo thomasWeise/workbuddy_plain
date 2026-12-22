@@ -216,6 +216,10 @@ run_step "required_paths" check_paths \
   /home/user/.workbuddy/external-packages/pdf-cli/workbuddy-pdf \
   /usr/local/bin/workbuddy-format-extract \
   /opt/WorkBuddy/resources/app.asar.unpacked/resources/plugins/workbuddy-builtin/builtin-plugins/workbuddy-docx/skills/format-extract/dist/cli.cjs \
+  /home/user/.local/bin/tar \
+  /home/user/.local/bin/gzip \
+  /home/user/.local/libexec/wb-sandbox-tools/sandbox_tar_wrapper.py \
+  /home/user/.local/libexec/wb-sandbox-tools/sandbox_gzip_wrapper.py \
   "$VERSION_REPORT"
 
 run_step "replacement_conflicts" check_no_bundled_pdf_cli

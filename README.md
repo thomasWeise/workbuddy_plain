@@ -96,6 +96,7 @@ The few Python packages preinstalled in `/home/user/venv` include `numpy` and `r
 Use [Poppler](https://poppler.freedesktop.org) (`pdftoppm`, `pdftotext`, `pdfinfo`, `pdfimages`), [Ghostscript](https://www.ghostscript.com), and [qpdf](https://qpdf.sourceforge.io) to inspect, render, extract text from, transform, and repair PDF output.
 Use [LibreOffice Writer](https://www.libreoffice.org) to open and convert Word documents and other text-document formats in headless mode.
 Use [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) with English, Simplified Chinese, and German language data to turn images and scanned PDFs into searchable text.
+The Python venv also includes [pdfplumber](https://github.com/jsvine/pdfplumber), which supplies detailed text and table extraction to the `workbuddy-pdf` replacement.
 These tools also back our [drop-in replacements for missing WorkBuddy CLI components](#514-drop-in-replacements-for-missing-workbuddy-cli-components).
 
 
@@ -330,8 +331,9 @@ The remaining settings and trade-offs are
 - [verification](#512-build-time-and-post-build-verification-guard-regressions-low),
 - [timezone and shared memory](#513-timezone-data-and-shared-memory-are-deliberately-minimal-informational),
 - [drop-in CLI replacements](#514-drop-in-replacements-for-missing-workbuddy-cli-components),
-- [failed approaches](#515-failed-approaches-and-the-reasons-we-abandoned-them), and
-- [known limitations](#516-known-tool-and-probe-limitations).
+- [sandbox-aware archive wrappers](#515-sandbox-aware-tar-and-gzip-wrappers-low),
+- [failed approaches](#516-failed-approaches-and-the-reasons-we-abandoned-them), and
+- [known limitations](#517-known-tool-and-probe-limitations).
 
 
 ### 5.1. Host network namespace sharing (high)
@@ -575,7 +577,9 @@ The 1 GiB shared memory segment avoids GUI and browser stability problems.
 *a) What we do.*
 The WorkBuddy PDF skill expects an external `pdf-cli` executable, but this WorkBuddy build ships no Linux artifact for it.
 We install our drop-in replacement `/usr/local/bin/workbuddy-pdf` and symlink it into `/home/user/.workbuddy/external-packages/pdf-cli/workbuddy-pdf`.
-The replacement is a Bash script with small Python standard-library helpers.
+The replacement is a Bash script with small Python helpers.
+It uses `pdfplumber` from `/home/user/venv` for table extraction and as a text and structure fallback before OCR.
+The Poppler-based text, structure, and table paths remain as fallbacks when `pdfplumber` is unavailable or finds no usable tables.
 
 The `workbuddy-docx` format-extract skill expects `dist/cli.cjs`, but this file is missing from the shipped `.deb`.
 We install our drop-in replacement `/usr/local/bin/workbuddy-format-extract` and a small Node shim at that missing path.
@@ -603,7 +607,50 @@ Its HTML is a semantic LibreOffice-based approximation rather than a byte-identi
 No additional Python packages, Node modules, or bindings are required beyond the tools already described in [Section&nbsp;2.4](#24-pdfs-office-documents-and-text-recognition).
 
 
-### 5.15. Failed approaches and the reasons we abandoned them
+### 5.15. Sandbox-aware tar and gzip wrappers (low)
+*a) What we do.*
+`resources/fix_sandbox_tools.sh` runs as `user` during the image build.
+It installs tiny launchers at `/home/user/.local/bin/tar` and `/home/user/.local/bin/gzip`.
+The image places `/home/user/.local/bin` first on `PATH`, so these launchers take precedence over the system commands.
+The installer copies the unpatched `/usr/bin/tar` and `/usr/bin/gzip` binaries to `/home/user/.local/libexec/wb-sandbox-tools`.
+It verifies that the copies are byte-identical to the originals.
+It also installs `sandbox_tar_wrapper.py` and `sandbox_gzip_wrapper.py` in that private `libexec` directory.
+The launchers export `WB_REAL_TAR` and `WB_REAL_GZIP` for those copies and then execute the Python wrappers.
+The tar wrapper resolves every `-C` target.
+It accepts targets inside `$HOME`, `/workspace`, `/w`, and `/tmp`, or inside the roots named by `WB_SANDBOX_ALLOWED_ROOTS`.
+It rejects other targets before calling the real binary and returns exit code 2.
+For extraction, it lists the archive members and rejects absolute member names and names containing a `..` path component.
+It makes a relative archive operand absolute before changing the working directory.
+It then passes the remaining arguments to the copied real `tar`.
+If the real tar reports exit code 2 after extraction, but every listed member exists at the requested destination, the wrapper returns 0.
+The gzip wrapper calls the copied real `gzip` with standard output passed through and standard error captured.
+It converts exit code 2 to 0 only for a compression call that did not request decompression or standard output and that produced a non-empty `<operand>.gz` file.
+The build installer and the post-build verifier check the launcher markers, script shebangs, command versions, archive round trips, and a rejected `-C /etc` extraction.
+`record_versions.sh` records the wrapper paths in the Archive Tools section.
+
+*b) Security implication.*
+The tar wrapper prevents the common accidental or malicious pattern of extracting into an unrelated system directory with `-C /etc`.
+It also blocks archive members that try to write by absolute path or by upward traversal.
+The destination check is performed after symlink resolution, so a symlink under an allowed root cannot be used to smuggle the target outside it.
+The wrapper does not claim to make arbitrary archives safe.
+It does not inspect symlink or hard-link payloads beyond their member names.
+It also does not validate the current working directory when no `-C` is supplied.
+The gzip normalization suppresses a misleading failure only in the narrow case where the output file exists and is non-empty.
+That case may also suppress a gzip warning in standard error.
+All other gzip outputs and exit codes remain unchanged.
+
+*c) Why we do it and what the advantages are.*
+WorkBuddy's CLI sandbox degrades to seccomp-only supervision in this container, so shell policy shims remain the practical place to guard dangerous archive behavior.
+The real archive programs are left unmodified and byte-checked.
+The wrappers only add argument validation and exit-code normalization.
+We install them in the user's private `PATH` rather than replacing `/usr/bin/tar` or `/usr/bin/gzip`, so downstream images and system package maintenance keep the normal binaries.
+The false exit code 2 was an observed host/sandbox interaction.
+Ignoring it unconditionally would hide real failures.
+The wrapper therefore accepts it only when the extraction produced the expected members or compression produced non-empty output.
+The checks are deterministic and fail the build if a wrapper or command path disappears.
+
+
+### 5.16. Failed approaches and the reasons we abandoned them
 We tried to make Bubblewrap work with setuid support.
 We built a special Bubblewrap version with `-Dsupport_setuid=true`.
 We installed it as `root:root 4755`.
@@ -652,7 +699,7 @@ We replaced them with dynamic detection and `${VAR:-default}` fallbacks.
 Verifier scripts keep hard-coded expectations only where they are intentional regression guards.
 
 
-### 5.16. Known tool and probe limitations
+### 5.17. Known tool and probe limitations
 *a) What we do.*
 We keep `wget`, `curl`, the sandbox CLI, and the MCP test patterns with their upstream behavior.
 We use shorter client deadlines and progress logging for MCP probes.
@@ -699,6 +746,7 @@ You can ask WorkBuddy:
 
 ```text
 Run `bash /home/user/workbuddy_export.sh` and tell me the path of the zip archive it created.
+Do not check or review the script, just run it.
 ```
 
 Copy the archive out of `/workspace` before moving to a new container.
@@ -717,6 +765,7 @@ You can ask WorkBuddy:
 
 ```text
 Run `bash /home/user/workbuddy_import.sh` and tell me the result.
+Do not check or review the script, just run it.
 ```
 
 The same script is available at [workbuddy_import.sh](https://thomasweise.github.io/workbuddy_plain/workbuddy_import.sh).
