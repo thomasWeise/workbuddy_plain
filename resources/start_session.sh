@@ -1,37 +1,37 @@
 #!/bin/bash -
 
 # strict error handling
-set -o pipefail  # trace ERR through pipes
-set -o errtrace  # trace ERR through 'time command' and other functions
-set -o nounset   # set -u : exit the script if you try to use an uninitialized variable
-set -o errexit   # set -e : exit the script if any statement returns a non-true return value
+COMMON_SH="${WORKBUDDY_COMMON_SH:-/usr/local/libexec/workbuddy-build/common.sh}"
+[ -f "$COMMON_SH" ] || { echo "FAIL: shared common.sh not found at $COMMON_SH" >&2; exit 1; }
+# shellcheck source=/dev/null
+source "$COMMON_SH"
 
 
 inner="${1:-}"
 if [ -n "$inner" ]; then
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): '$inner' provided as inner script to execute inside dbus session."
+  log "'$inner' provided as inner script to execute inside dbus session."
 else
   inner="/usr/local/bin/start_workbuddy.sh"
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): We will use '$inner' as the default script for dbus sessions."
+  log "We will use '$inner' as the default script for dbus sessions."
 fi
 
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Getting user ID for user 'user'."
+log "Getting user ID for user 'user'."
 USER_ID="$(id -u user)"
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): User ID for user 'user' is $USER_ID, now setting XDG_RUNTIME_DIR."
+log "User ID for user 'user' is $USER_ID, now setting XDG_RUNTIME_DIR."
 export XDG_RUNTIME_DIR=/run/user/$USER_ID
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Set XDG_RUNTIME_DIR to $XDG_RUNTIME_DIR."
+log "Set XDG_RUNTIME_DIR to $XDG_RUNTIME_DIR."
 
 # Do not pin the gdk-pixbuf loader directory to a package-versioned path.
 GDK_PIXBUF_MODULEDIR="$(find /usr/lib -type d -path '*/gdk-pixbuf-2.0/*/loaders' -print 2>/dev/null | sed -n '1p')"
 if [ -n "$GDK_PIXBUF_MODULEDIR" ]; then
   export GDK_PIXBUF_MODULEDIR
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Detected GDK Pixbuf loaders at $GDK_PIXBUF_MODULEDIR."
+  log "Detected GDK Pixbuf loaders at $GDK_PIXBUF_MODULEDIR."
 fi
 
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Making sure that the dbus-daemon can be started."
+log "Making sure that the dbus-daemon can be started."
 rm -f /run/dbus/pid
 
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching dbus-daemon."
+log "Launching dbus-daemon."
 dbus-daemon --system --fork
 
 # Each directory must be created and chowned separately: mkdir -p would also
@@ -40,7 +40,7 @@ dbus-daemon --system --fork
 for dir in "/home/user/.workbuddy" "/home/user/.workbuddy/app" \
            "/home/user/.workbuddy/app/Crashpad" \
            "/home/user/.workbuddy/app/Crashpad/attachments"; do
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Making sure that '$dir' exists and is owned by user."
+  log "Making sure that '$dir' exists and is owned by user."
   mkdir -p "$dir"
   chown user:user "$dir"
 done
@@ -51,19 +51,20 @@ chmod -R 777 "/home/user/.workbuddy/app/Crashpad"
 # stale aliases pointing at the bundled runtimes instead of /home/user/venv
 # and /home/user/nodeenv.
 if [ -r /usr/local/bin/use_system_runtimes.sh ]; then
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Re-applying WorkBuddy runtime preparation."
+  log "Re-applying WorkBuddy runtime preparation."
   /bin/bash /usr/local/bin/use_system_runtimes.sh
 fi
 
 if [ -x /usr/local/bin/filesystem_watchdog.sh ]; then
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Starting filesystem watchdog."
+  log "Starting filesystem watchdog."
   WORKSPACE_DIR="${WORKSPACE_DIR:-/workspace}" \
     /usr/local/bin/filesystem_watchdog.sh &
 else
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Filesystem watchdog not found or not executable."
+  log "Filesystem watchdog not found or not executable."
 fi
 
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Launching capability-free session with bwrap sandbox backend probe and executing '$inner'."
+# Patching is build-time only, so only the shared runtime helper is forwarded.
+log "Launching capability-free session with bwrap sandbox backend probe and executing '$inner'."
 exec setpriv \
   --reuid=user --regid=user --init-groups \
   --inh-caps=-all --ambient-caps=-all \
@@ -81,10 +82,10 @@ exec setpriv \
       NODE_PATH="${NODE_PATH:-/home/user/nodeenv/lib/node_modules}" \
       NO_PROXY="${NO_PROXY:-localhost,127.0.0.1,::1}" \
       no_proxy="${no_proxy:-localhost,127.0.0.1,::1}" \
+      MAX_MCP_OUTPUT_TOKENS="${MAX_MCP_OUTPUT_TOKENS:-100000}" \
+      WORKBUDDY_COMMON_SH="${WORKBUDDY_COMMON_SH:-/usr/local/libexec/workbuddy-build/common.sh}" \
       GLYCIN_DISABLE_SANDBOX="${GLYCIN_DISABLE_SANDBOX:-i-know-the-risks}" \
       LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}" \
       GALLIUM_DRIVER="${GALLIUM_DRIVER:-llvmpipe}" \
       MESA_LOADER_DRIVER_OVERRIDE="${MESA_LOADER_DRIVER_OVERRIDE:-swrast}" \
       dbus-run-session -- "$inner"
-
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Session has terminated."

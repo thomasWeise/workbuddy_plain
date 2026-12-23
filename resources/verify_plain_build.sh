@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
 
+# Step state is consumed by common.sh print_summary, on_err and run_step.
+# shellcheck disable=SC2034
+
 # Build-time verification orchestrator for workbuddy_plain.
 # Runs as root at the very end of the plain Dockerfile, after version dumps.
 # The WorkBuddy Linux CLI sandbox uses the bwrap backend; in this container
 # bwrap user namespaces are unavailable, so WorkBuddy degrades to seccomp-only.
-set -o pipefail
-set -o errtrace
-set -o nounset
-set -o errexit
+COMMON_SH="${WORKBUDDY_COMMON_SH:-/usr/local/libexec/workbuddy-build/common.sh}"
+[ -f "$COMMON_SH" ] || { echo "FAIL: shared common.sh not found at $COMMON_SH" >&2; exit 1; }
+# shellcheck source=/dev/null
+source "$COMMON_SH"
+
+# Verifiers keep their own failure handling; do not inherit common.sh's fail().
+unset -f fail
 
 INNER="/tmp/verify_plain_inner.sh"
 VERSION_REPORT="/home/user/workbuddy_plain_versions.md"
@@ -15,48 +21,7 @@ CURRENT_STEP="startup"
 PASSED_STEPS=()
 SKIPPED_STEPS=()
 
-ts() {
-  date +'%0Y-%0m-%0d %0R:%0S'
-}
-
-log() {
-  printf '%s %s\n' "$(ts)" "$*"
-}
-
-print_summary() {
-  log "SUMMARY: passed steps: ${PASSED_STEPS[*]:-<none>}"
-  log "SUMMARY: skipped steps: ${SKIPPED_STEPS[*]:-<none>}"
-  log "SUMMARY: current step: $CURRENT_STEP"
-}
-
-on_err() {
-  local rc=$?
-  log "FAIL: unexpected error in step '$CURRENT_STEP' (exit=$rc, line=$LINENO, command=$BASH_COMMAND)"
-  print_summary
-  return "$rc"
-}
-
 trap on_err ERR
-
-run_step() {
-  local name="$1"
-  shift
-  CURRENT_STEP="$name"
-  log "STEP START: $name"
-  local rc=0
-  if "$@" 2>&1; then
-    rc=0
-  else
-    rc=$?
-  fi
-  if [ "$rc" -ne 0 ]; then
-    log "STEP FAIL: $name (exit=$rc)"
-    print_summary
-    exit "$rc"
-  fi
-  log "STEP PASS: $name"
-  PASSED_STEPS+=("$name")
-}
 
 check_commands() {
   local cmd path

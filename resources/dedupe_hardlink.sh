@@ -11,19 +11,10 @@
 # A temporary path in the duplicate's directory is used only to perform the
 # final rename atomically.
 
-set -o pipefail
-set -o errtrace
-set -o nounset
-set -o errexit
-
-log() {
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): $*"
-}
-
-fail() {
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: $*" >&2
-  exit 1
-}
+COMMON_SH="${WORKBUDDY_COMMON_SH:-/usr/local/libexec/workbuddy-build/common.sh}"
+[ -f "$COMMON_SH" ] || { echo "FAIL: shared common.sh not found at $COMMON_SH" >&2; exit 1; }
+# shellcheck source=/dev/null
+source "$COMMON_SH"
 
 if [ "$#" -ne 2 ]; then
   fail "Expected exactly two paths. Usage: $0 SOURCE_FILE DUPLICATE_FILE"

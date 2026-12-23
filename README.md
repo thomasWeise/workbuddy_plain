@@ -336,6 +336,8 @@ The remaining settings and trade-offs are
 - [failed approaches](#516-failed-approaches-and-the-reasons-we-abandoned-them), and
 - [known limitations](#517-known-tool-and-probe-limitations).
 
+Additionally, we include scripts for [logging and patching](#518-tools-for-patching-and-building) in the image that are also used by downstream containers and unify the log format and patching methodology.
+
 
 ### 5.1. Host network namespace sharing (high)
 *a) What we do.*
@@ -723,6 +725,88 @@ Use log-based sandbox tracing instead.
 The first Node MCP client run once hit a 120000 ms tool timeout.
 An immediate rerun with shorter deadlines and progress logging succeeded.
 These observations are compatibility notes rather than functional failures.
+
+
+### 5.18. Tools for Patching and Building
+*a) What we do.*
+We bake two shared build helpers into the `workbuddy_plain` image so that this image and every derived image can use them during their own builds.
+They are `common.sh` and `patch.sh`.
+Both are copied into `/usr/local/libexec/workbuddy-build/` rather than bind-mounted, so derived images inherit them without duplicating the files.
+The image declares `WORKBUDDY_COMMON_SH=/usr/local/libexec/workbuddy-build/common.sh`, `WORKBUDDY_PATCH_SH=/usr/local/libexec/workbuddy-build/patch.sh`, and `WORKBUDDY_PATCHES_DIR=/usr/local/libexec/workbuddy-build/patches`.
+A derived image can override `WORKBUDDY_PATCHES_DIR` to point at its own patch assets.
+
+`common.sh` is meant to be sourced at the top of a build script, a Dockerfile `RUN` step, a runtime launcher, or a verification script.
+It enables strict Bash mode (`pipefail`, `errtrace`, `nounset`, `errexit`) and provides the standard helpers `ts` for a canonical timestamp, `log` for dated status output, and `fail` for dated error output followed by `exit 1`.
+It also provides `venv_site`, which resolves the `purelib` directory of the active `${VIRTUAL_ENV}` and fails fast if that venv is missing, `require_writable`, which checks that a target file exists and is writable under the current permissions, `assert_missing`, which fails fast if any of the given paths exists as a file or symlink, and `github_proxy_url`, which prepends `${GITHUB_PROXY:-}` to a URL.
+Finally, it provides the step-reporting helpers `print_summary`, `on_err`, `run_step`, and `skip_step`, which share the `CURRENT_STEP`, `PASSED_STEPS`, and `SKIPPED_STEPS` state of the build and inner verifiers.
+A script uses it like this:
+
+```bash
+COMMON_SH="${WORKBUDDY_COMMON_SH:-/usr/local/libexec/workbuddy-build/common.sh}"
+# shellcheck source=/dev/null
+source "$COMMON_SH"
+log "Starting step."
+require_writable "$TARGET"
+assert_missing "$TARGET_NEW"
+```
+
+Both this image's Dockerfile and the derived `workbuddy_cs` Dockerfile set `SHELL ["/bin/bash", "-c"]` and source `/usr/local/libexec/workbuddy-build/common.sh` at the start of every `RUN` step.
+They call `log` for dated progress messages and `assert_missing` before installing drop-in replacements, instead of duplicating those helpers inline.
+`patch.sh` itself sources `common.sh` as well, so `log`, `fail`, and strict mode have a single definition across the build.
+The runtime scripts (`start_session.sh`, `start_workbuddy.sh`, `use_system_runtimes.sh`, `filesystem_watchdog.sh`), the installer and deduplication scripts, and the verification scripts all source `common.sh` too, so strict mode and `log` are defined once for the entire image.
+`start_session.sh` forwards only `WORKBUDDY_COMMON_SH` through `setpriv` into the session environment so inner runtime scripts can resolve the shared helper.
+`WORKBUDDY_PATCH_SH` and `WORKBUDDY_PATCHES_DIR` are intentionally not forwarded, because patching happens only during the image build and never inside the dbus session.
+The verifiers unify their logging and step reporting through `common.sh` while keeping their own failure handling; they call `unset -f fail` after sourcing so that sourced test modules retain their original `fail` semantics.
+
+`patch.sh` applies exactly one exact-string or regex replacement to one target file and verifies the result byte-for-byte.
+Its interface is:
+
+```text
+patch.sh TARGET ANCHOR_FILE REPLACEMENT_FILE MODE [OPTIONS]
+```
+
+`TARGET`, `ANCHOR_FILE`, and `REPLACEMENT_FILE` are explicit absolute paths.
+The file names are only human-readable labels and are never used to infer a target path.
+`MODE` is mandatory and must be exactly one of `--include-trailing-newline` or `--omit-trailing-newline`.
+An editor may add a trailing newline to any text-based file, so the flag decides the final newline state of the anchor and the replacement while preserving deliberate trailing blank lines.
+For regex anchors, trailing newlines are stripped without adding one, because regex patterns use `\n` escapes and must not gain a literal trailing newline.
+
+The optional flags are:
+`--anchor-is-regex` treats the anchor as a Python regular expression.
+`--replacement-is-regex` enables regex backreferences such as `\g<indent>` in the replacement and requires `--anchor-is-regex`.
+`--regex-dotall` enables `re.DOTALL` when compiling the regex anchor.
+`--expected-count N` requires the anchor to occur exactly `N` times, with a default of `1`.
+`--marker MARKER` lets a rerun recognize an already-applied patch when the anchor is gone but the marker is present.
+`--label LABEL` sets the name used in log messages, defaulting to the target's basename.
+`-h` or `--help` prints the usage summary.
+`patch.sh` needs only `python3` and `bash`, and `common.sh` needs only `bash` and `date`, so no extra packages are required.
+
+A typical call, taken from `fix_sheetagent_mcp.sh`, looks like this, where `ANCHOR_FILE` and `REPLACEMENT_FILE` expand to absolute paths under `WORKBUDDY_PATCHES_DIR`:
+
+```bash
+/bin/bash "$PATCH_SH" \
+  "$copy" \
+  "$ANCHOR_FILE" \
+  "$REPLACEMENT_FILE" \
+  --omit-trailing-newline \
+  --marker "$MARKER" \
+  --label "sheetagent find dedupe: $copy" \
+  || fail "patch failed: sheetagent find dedupe: $copy"
+```
+
+*b) Security implication.*
+`patch.sh` runs only during the image build, not in the WorkBuddy session.
+`common.sh` is also sourced by runtime and verification scripts, but it only defines shell functions and strict mode; it does not alter capabilities, approval rules, or sandbox policy.
+`patch.sh` requires absolute paths, checks that the target exists and is writable, rejects relative or missing paths, and writes only to the single target passed by the caller.
+It fails fast when the anchor count differs from `--expected-count`, when a regex is invalid, or when the post-write byte check fails.
+If the anchor is absent and either `--marker` or the replacement text is present, the patch is reported as already applied, which makes reruns idempotent instead of silently corrupting files.
+The helpers do not change the session's capabilities, approval rules, or sandbox policy.
+
+*c) Why we do it and what the advantages are.*
+Previously, each build script embedded its own Python heredoc to edit installed files, which duplicated strict-mode setup, logging, and error handling across many scripts.
+Centralizing the mechanics in `common.sh` and `patch.sh` turns every patch into a small, explicit triple of absolute paths plus flags, with readable anchor and replacement text files that are easy to review.
+Keeping the helpers in the `workbuddy_plain` image means derived images inherit one implementation that can be improved in one place, instead of maintaining separate copies.
+The patcher produces byte-identical results to the original in-place edits and is verified for idempotency, while making build failures explicit and auditable.
 
 
 ## 6. Exporting and Importing Historical Data

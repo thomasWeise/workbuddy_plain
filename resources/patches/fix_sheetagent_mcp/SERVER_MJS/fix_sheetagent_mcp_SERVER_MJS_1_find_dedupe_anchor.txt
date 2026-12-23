@@ -1,0 +1,1 @@
+async find(e){this.requireFileId("find",e);let r=await this.upstream.find(e);return{total_results:r.total_results??0,results:(r.results??[]).map(n=>({sheet_id:n.sheet_id,row:n.row+1,col:n.col+1,address:n.address})),overflow:r.overflow??!1,...r.next_offset!==void 0&&r.next_offset!==0&&{next_offset:r.next_offset}}}

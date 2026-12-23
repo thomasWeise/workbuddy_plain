@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
 
+# Step state is consumed by common.sh print_summary, on_err and run_step.
+# shellcheck disable=SC2034
+
 # Inner user-space functional verification for workbuddy_plain.
 # The WorkBuddy CLI sandbox uses the bwrap backend; in this container
 # bwrap user namespaces are unavailable, so WorkBuddy degrades to seccomp-only.
 # Every test runs as user 'user'.
 # No build arguments are required.
-set -o pipefail
-set -o errtrace
-set -o nounset
-set -o errexit
+COMMON_SH="${WORKBUDDY_COMMON_SH:-/usr/local/libexec/workbuddy-build/common.sh}"
+[ -f "$COMMON_SH" ] || { echo "FAIL: shared common.sh not found at $COMMON_SH" >&2; exit 1; }
+# shellcheck source=/dev/null
+source "$COMMON_SH"
+
+# Verifiers keep their own failure handling; do not inherit common.sh's fail().
+unset -f fail
 
 WB="/opt/WorkBuddy/workbuddy"
 WB_CLI="/opt/WorkBuddy/resources/app.asar.unpacked/cli/bin/codebuddy"
@@ -29,55 +35,7 @@ cleanup() {
   rm -rf "$WORK"
 }
 trap cleanup EXIT
-
-ts() {
-  date +'%0Y-%0m-%0d %0R:%0S'
-}
-
-log() {
-  printf '%s %s\n' "$(ts)" "$*"
-}
-
-print_summary() {
-  log "SUMMARY: passed steps: ${PASSED_STEPS[*]:-<none>}"
-  log "SUMMARY: skipped steps: ${SKIPPED_STEPS[*]:-<none>}"
-  log "SUMMARY: current step: $CURRENT_STEP"
-}
-
-on_err() {
-  local rc=$?
-  log "FAIL: unexpected error in step '$CURRENT_STEP' (exit=$rc, line=$LINENO, command=$BASH_COMMAND)"
-  print_summary
-  return "$rc"
-}
 trap on_err ERR
-
-run_step() {
-  local name="$1"
-  shift
-  CURRENT_STEP="$name"
-  log "STEP START: $name"
-  local rc=0
-  if "$@" 2>&1; then
-    rc=0
-  else
-    rc=$?
-  fi
-  if [ "$rc" -ne 0 ]; then
-    log "STEP FAIL: $name (exit=$rc)"
-    print_summary
-    exit "$rc"
-  fi
-  log "STEP PASS: $name"
-  PASSED_STEPS+=("$name")
-}
-
-skip_step() {
-  local name="$1"
-  shift
-  log "STEP SKIP: $name -- $*"
-  SKIPPED_STEPS+=("$name")
-}
 
 dump_environment() {
   echo "User: $(id)"
@@ -93,6 +51,7 @@ dump_environment() {
   echo "ENABLE_LINUX_SANDBOX_CLI: ${ENABLE_LINUX_SANDBOX_CLI:-<unset>}"
   echo "WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI: ${WORKBUDDY_ENABLE_LINUX_SANDBOX_CLI:-<unset>}"
   echo "WB_SANDBOX_BACKEND: ${WB_SANDBOX_BACKEND:-<unset>}"
+  echo "MAX_MCP_OUTPUT_TOKENS: ${MAX_MCP_OUTPUT_TOKENS:-<unset>}"
   echo "ulimit -v: $(ulimit -v 2>&1)"
   grep -E '^Max address space:' /proc/self/limits 2>/dev/null || true
   grep -m1 '^Seccomp:' /proc/self/status 2>/dev/null || true
@@ -121,6 +80,18 @@ check_sandbox_environment() {
     return 1
   }
   echo "OK: CLI sandbox enabled with bwrap backend probe"
+}
+
+check_mcp_output_cap() {
+  local cap="${MAX_MCP_OUTPUT_TOKENS:-}"
+  case "$cap" in
+    ''|*[!0-9]*) echo "FAIL: MAX_MCP_OUTPUT_TOKENS is not a positive integer: '$cap'"; return 1 ;;
+  esac
+  if [ "$cap" -lt 100000 ]; then
+    echo "FAIL: MAX_MCP_OUTPUT_TOKENS is $cap, expected at least 100000"
+    return 1
+  fi
+  echo "OK: MCP output display cap is $cap tokens"
 }
 
 check_no_capabilities() {
@@ -1352,6 +1323,7 @@ dump_environment
 
 run_step "inner_environment" check_identity
 run_step "sandbox_environment" check_sandbox_environment
+run_step "mcp_output_cap" check_mcp_output_cap
 run_step "no_capabilities" check_no_capabilities
 run_step "bwrap_backend" check_bwrap_backend
 run_step "writable_user_paths" check_writable_dirs

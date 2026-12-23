@@ -3,15 +3,10 @@
 # The canonical /usr/bin paths are denied by the host workspace mount.
 # The real binaries are copied to a neutral path and never patched.
 # The wrappers reject out-of-scope tar -C targets before exec.
-set -o pipefail
-set -o errtrace
-set -o nounset
-set -o errexit
-
-fail() {
-  echo "$(date +'%Y-%m-%d %H:%M:%S'): FAIL: $*" >&2
-  exit 1
-}
+COMMON_SH="${WORKBUDDY_COMMON_SH:-/usr/local/libexec/workbuddy-build/common.sh}"
+[ -f "$COMMON_SH" ] || { echo "FAIL: shared common.sh not found at $COMMON_SH" >&2; exit 1; }
+# shellcheck source=/dev/null
+source "$COMMON_SH"
 
 MARKER="fix_sandbox_tools.sh: safe archive wrapper"
 USER_ACCOUNT="user"
@@ -55,7 +50,7 @@ TAR_SOURCE="$(find_source sandbox_tar_wrapper.py)" \
 GZIP_SOURCE="$(find_source sandbox_gzip_wrapper.py)" \
   || fail "sandbox_gzip_wrapper.py was not found next to the installer or in /tmp"
 
-echo "$(date +'%Y-%m-%d %H:%M:%S'): Installing safe archive wrappers in $BINDIR."
+log "Installing safe archive wrappers in $BINDIR."
 install -d -m 0755 "$BINDIR" "$LIBEXEC"
 
 cp -f "$SYSTEM_TAR" "$LIBEXEC/tar"
@@ -168,4 +163,4 @@ fi
 grep -Fq "rejecting" "$TAR_SMOKE/reject.err" \
   || fail "tar launcher gave no rejection message for -C /etc"
 
-echo "$(date +'%Y-%m-%d %H:%M:%S'): OK: safe archive wrappers installed in $BINDIR."
+log "OK: safe archive wrappers installed in $BINDIR."

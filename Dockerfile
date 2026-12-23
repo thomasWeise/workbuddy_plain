@@ -28,6 +28,9 @@ ENV PATH="/home/user/.local/bin:${PATH}"
 ENV NODE_PATH="${NPM_CONFIG_PREFIX}/lib/node_modules"
 ENV NO_PROXY="localhost,127.0.0.1,::1"
 ENV no_proxy="localhost,127.0.0.1,::1"
+# Raise the WorkBuddy CLI MCP tool-result display cap from its 20000-token
+# default (80000 characters) to 100000 tokens (400000 characters).
+ENV MAX_MCP_OUTPUT_TOKENS=100000
 
 # GUI and software rendering.
 ENV DISPLAY=:0
@@ -45,47 +48,39 @@ COPY resources/start_workbuddy.sh /usr/local/bin/start_workbuddy.sh
 COPY resources/use_system_runtimes.sh /usr/local/bin/use_system_runtimes.sh
 COPY resources/mcp_tests/sheetagent.sh /usr/local/libexec/wb-tests/sheetagent.sh
 
+# Shared build helpers are baked into the plain image so that every derived
+# image inherits them during its own build without bind-mounting or duplicating
+# them. patch.sh needs only python3, and common.sh needs only bash and date.
+COPY --chmod=0755 resources/patch.sh /usr/local/libexec/workbuddy-build/patch.sh
+COPY --chmod=0644 resources/common.sh /usr/local/libexec/workbuddy-build/common.sh
+COPY --chmod=0644 resources/patches /usr/local/libexec/workbuddy-build/patches
+ENV WORKBUDDY_PATCH_SH=/usr/local/libexec/workbuddy-build/patch.sh
+ENV WORKBUDDY_COMMON_SH=/usr/local/libexec/workbuddy-build/common.sh
+ENV WORKBUDDY_PATCHES_DIR=/usr/local/libexec/workbuddy-build/patches
+
+# A single bind mount of resources/ replaces the individual file mounts.
+# Compatibility symlinks preserve the /tmp/<name> paths used by the build
+# scripts without changing their contents.
+# Bash is required so the RUN step can source common.sh with strict mode.
+SHELL ["/bin/bash", "-c"]
 RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     --mount=type=bind,source=firefox.tar.xz,target=/tmp/firefox.tar.xz \
-    --mount=type=bind,source=resources/dedupe_hardlink.sh,target=/tmp/dedupe_hardlink.sh \
-    --mount=type=bind,source=resources/install_dbus.sh,target=/tmp/install_dbus.sh \
-    --mount=type=bind,source=resources/install_firefox_root.sh,target=/tmp/install_firefox_root.sh \
-    --mount=type=bind,source=resources/install_firefox_user.sh,target=/tmp/install_firefox_user.sh \
-    --mount=type=bind,source=resources/install_workbuddy.sh,target=/tmp/install_workbuddy.sh \
-    --mount=type=bind,source=resources/fix_sheetagent_mcp.sh,target=/tmp/fix_sheetagent_mcp.sh \
-    --mount=type=bind,source=resources/record_versions.sh,target=/tmp/record_versions.sh \
-    --mount=type=bind,source=resources/fix_sandbox_tools.sh,target=/tmp/fix_sandbox_tools.sh \
-    --mount=type=bind,source=resources/sandbox_tar_wrapper.py,target=/tmp/sandbox_tar_wrapper.py \
-    --mount=type=bind,source=resources/sandbox_gzip_wrapper.py,target=/tmp/sandbox_gzip_wrapper.py \
-    --mount=type=bind,source=resources/workbuddy-pdf,target=/tmp/workbuddy-pdf \
-    --mount=type=bind,source=resources/workbuddy-format-extract,target=/tmp/workbuddy-format-extract \
-    --mount=type=bind,source=resources/format_extract_cli.cjs,target=/tmp/format_extract_cli.cjs \
-    --mount=type=bind,source=resources/use_system_runtimes.sh,target=/tmp/use_system_runtimes.sh \
+    --mount=type=bind,source=resources,target=/tmp/resources \
     --mount=type=bind,source=workbuddy_export.sh,target=/tmp/workbuddy_export.sh \
     --mount=type=bind,source=workbuddy_import.sh,target=/tmp/workbuddy_import.sh \
-    --mount=type=bind,source=resources/verify_plain_build.sh,target=/tmp/verify_plain_build.sh \
-    --mount=type=bind,source=resources/verify_plain_inner.sh,target=/tmp/verify_plain_inner.sh \
-    fail() { \
-      echo "FAIL: $*" >&2; \
-      exit 1; \
-    } &&\
-    assert_missing() { \
-      for path in "$@"; do \
-        [ ! -e "$path" ] && [ ! -L "$path" ] || \
-          fail "replacement target already exists: $path"; \
-      done; \
-    } &&\
+    for f in /tmp/resources/*; do ln -sfn "$f" "/tmp/$(basename "$f")"; done &&\
+    . /usr/local/libexec/workbuddy-build/common.sh &&\
     assert_missing \
       /usr/local/bin/workbuddy-pdf \
       /usr/local/bin/workbuddy-format-extract &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Welcome to building the plain WorkBuddy Image." &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): First we update the apt-cache." &&\
+    log "Welcome to building the plain WorkBuddy Image." &&\
+    log "First we update the apt-cache." &&\
     apt-get -y update &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Then we update the system to the latest package versions (1)." &&\
+    log "Then we update the system to the latest package versions (1)." &&\
     apt-get -y --fix-missing --no-install-recommends install &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Then we update the system to the latest package versions (2)." &&\
+    log "Then we update the system to the latest package versions (2)." &&\
     apt-get -y --with-new-pkgs --no-install-recommends upgrade &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now installing all packages required for WorkBuddy." &&\
+    log "Now installing all packages required for WorkBuddy." &&\
 	apt-get install -y --fix-missing --no-install-recommends \
         7zip \
         acl \
@@ -167,72 +162,72 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
 		xdg-utils \
         xz-utils \
         zip &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Installing workbuddy-pdf." &&\
+    log "Installing workbuddy-pdf." &&\
     install -o root -g root -m 0755 /tmp/workbuddy-pdf \
       /usr/local/bin/workbuddy-pdf &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Installing workbuddy-format-extract." &&\
+    log "Installing workbuddy-format-extract." &&\
     install -o root -g root -m 0755 /tmp/workbuddy-format-extract \
       /usr/local/bin/workbuddy-format-extract &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Cleaning apt caches." &&\
+    log "Cleaning apt caches." &&\
     apt-get -y clean &&\
     rm -rf /var/lib/apt/lists/* &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Deleting useless cached files." &&\
+    log "Deleting useless cached files." &&\
 	rm -rf /var/cache/apt/archives/ &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now updating fonts cache, so that WorkBuddy finds the Chinese fonts." &&\
+    log "Now updating fonts cache, so that WorkBuddy finds the Chinese fonts." &&\
     fc-cache -fv &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Invoking Firefox installer." &&\
+    log "Invoking Firefox installer." &&\
     /bin/bash /tmp/install_firefox_root.sh &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Invoking WorkBuddy installing." &&\
+    log "Invoking WorkBuddy installing." &&\
     /bin/bash /tmp/install_workbuddy.sh &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Deduplicating workbuddy-sheetagent search results." &&\
+    log "Deduplicating workbuddy-sheetagent search results." &&\
     /bin/bash /tmp/fix_sheetagent_mcp.sh &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Restoring the format-extract CLI." &&\
+    log "Restoring the format-extract CLI." &&\
     format_skill_dir=/opt/WorkBuddy/resources/app.asar.unpacked/resources/plugins/workbuddy-builtin/builtin-plugins/workbuddy-docx/skills/format-extract &&\
     [ ! -L "$format_skill_dir/dist" ] || fail "format-extract dist directory is a symlink: $format_skill_dir/dist" &&\
     assert_missing "$format_skill_dir/dist/cli.cjs" &&\
     install -d -o root -g root -m 0755 "$format_skill_dir/dist" &&\
     install -o root -g root -m 0755 /tmp/format_extract_cli.cjs \
       "$format_skill_dir/dist/cli.cjs" &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Creating the plain user." &&\
+    log "Creating the plain user." &&\
     useradd -m -s /bin/bash user &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Installing the safe archive wrappers." &&\
+    log "Installing the safe archive wrappers." &&\
     su user -c "HOME=/home/user VIRTUAL_ENV=$VIRTUAL_ENV /bin/bash /tmp/fix_sandbox_tools.sh" &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Installing the WorkBuddy handoff tools." &&\
+    log "Installing the WorkBuddy handoff tools." &&\
     install -o user -g user -m 0755 /tmp/workbuddy_export.sh /home/user/workbuddy_export.sh &&\
     install -o user -g user -m 0755 /tmp/workbuddy_import.sh /home/user/workbuddy_import.sh &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Redirecting WorkBuddy's managed runtimes to the system versions." &&\
+    log "Redirecting WorkBuddy's managed runtimes to the system versions." &&\
     /bin/bash /tmp/use_system_runtimes.sh &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Exposing workbuddy-pdf to WorkBuddy." &&\
+    log "Exposing workbuddy-pdf to WorkBuddy." &&\
     assert_missing \
       /home/user/.workbuddy/external-packages/pdf-cli/workbuddy-pdf &&\
     ln -sfn /usr/local/bin/workbuddy-pdf \
       /home/user/.workbuddy/external-packages/pdf-cli/workbuddy-pdf &&\
     chown -h user:user \
       /home/user/.workbuddy/external-packages/pdf-cli/workbuddy-pdf &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Creating the user-owned npm global environment." &&\
+    log "Creating the user-owned npm global environment." &&\
     install -d -o user -g user -m 0755 "${NPM_CONFIG_PREFIX}/bin" "${NPM_CONFIG_PREFIX}/lib/node_modules" &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Installing optional Python packages into ${VIRTUAL_ENV}." &&\
+    log "Installing optional Python packages into ${VIRTUAL_ENV}." &&\
     su user -c "${VIRTUAL_ENV}/bin/pip install numpy requests pdfplumber" &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Invoking dbus installer." &&\
+    log "Invoking dbus installer." &&\
     /bin/bash /tmp/install_dbus.sh &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Making start scripts executable." &&\
+    log "Making start scripts executable." &&\
     chmod +x /usr/local/bin/filesystem_watchdog.sh &&\
     chmod +x /usr/local/bin/start_session.sh &&\
     chmod +x /usr/local/bin/start_workbuddy.sh &&\
     chmod 0755 /usr/local/libexec/wb-tests/sheetagent.sh &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Setting up Firefox for user account." &&\
+    log "Setting up Firefox for user account." &&\
     su user -c "/bin/bash /tmp/install_firefox_user.sh" &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Done with the software installation. Now creating workspace directory." &&\
+    log "Done with the software installation. Now creating workspace directory." &&\
     install -d -m 0777 /workspace &&\
     ln -sfnT /workspace /w &&\
     ln -sfnT /workspace /home/user/workbuddy-data &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Done with the image setup, now recording versions and running tests." &&\
+    log "Done with the image setup, now recording versions and running tests." &&\
     su user -c "/bin/bash /tmp/record_versions.sh" &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now dumping all versions of all installed tools." &&\
+    log "Now dumping all versions of all installed tools." &&\
     cat /home/user/workbuddy_plain_versions.md &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Verifying the built plain image." &&\
+    log "Verifying the built plain image." &&\
     /bin/bash /tmp/verify_plain_build.sh &&\
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): All is done, we built the image workbuddy_plain."
+    log "All is done, we built the image workbuddy_plain."
 
 
 CMD [ "/usr/local/bin/start_session.sh" ]

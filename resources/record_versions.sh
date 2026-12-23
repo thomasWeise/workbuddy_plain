@@ -1,15 +1,15 @@
 #!/bin/bash -
 
 # Turn on strict error handling, so that the script fails as soon as something goes wrong.
-set -o pipefail
-set -o errtrace
-set -o nounset
-set -o errexit
+COMMON_SH="${WORKBUDDY_COMMON_SH:-/usr/local/libexec/workbuddy-build/common.sh}"
+[ -f "$COMMON_SH" ] || { echo "FAIL: shared common.sh not found at $COMMON_SH" >&2; exit 1; }
+# shellcheck source=/dev/null
+source "$COMMON_SH"
 
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now recording plain-image tool versions."
+log "Now recording plain-image tool versions."
 
 if [ "$(id -un)" != "user" ]; then
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: record_versions.sh must run as user 'user'." >&2
+  log "ERROR: record_versions.sh must run as user 'user'." >&2
   exit 1
 fi
 
@@ -42,7 +42,7 @@ record_cmd() {
   else
     printf -- '- %s, not installed\n' "$label" >> "$TMP"
     if [ "$critical" = "yes" ]; then
-      echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: missing critical tool '$label' ($cmd)." >&2
+      log "ERROR: missing critical tool '$label' ($cmd)." >&2
       exit 1
     fi
   fi
@@ -68,7 +68,7 @@ record_cmd_match() {
   else
     printf -- '- %s, not installed\n' "$label" >> "$TMP"
     if [ "$critical" = "yes" ]; then
-      echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: missing critical tool '$label' ($cmd)." >&2
+      log "ERROR: missing critical tool '$label' ($cmd)." >&2
       exit 1
     fi
   fi
@@ -154,7 +154,7 @@ for cmd in bash env cat chmod chown stat install cp diff sed grep sort tee \
            zipsplit unzipsfx \
            dbus-daemon dbus-run-session rsvg-convert firefox; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: critical command '$cmd' is missing." >&2
+    log "ERROR: critical command '$cmd' is missing." >&2
     exit 1
   fi
 done
@@ -164,7 +164,7 @@ for pkg in python3 bubblewrap git curl wget jq ripgrep xz-utils patch openssh-cl
            7zip zip unzip \
            librsvg2-2 librsvg2-common librsvg2-bin dbus dbus-x11; do
   if [ -z "$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null || true)" ]; then
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: critical package '$pkg' is missing." >&2
+    log "ERROR: critical package '$pkg' is missing." >&2
     exit 1
   fi
 done
@@ -172,7 +172,7 @@ done
 for path in /opt/WorkBuddy/workbuddy /usr/local/bin/start_session.sh \
             /usr/local/bin/start_workbuddy.sh; do
   if [ ! -x "$path" ]; then
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: critical executable '$path' is missing." >&2
+    log "ERROR: critical executable '$path' is missing." >&2
     exit 1
   fi
 done
@@ -188,7 +188,7 @@ fi
 
 if [ -e /opt/WorkBuddy/chrome-sandbox ] && \
    [ "$(stat -c '%a' /opt/WorkBuddy/chrome-sandbox 2>/dev/null || true)" != "755" ]; then
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: /opt/WorkBuddy/chrome-sandbox is not mode 0755." >&2
+  log "ERROR: /opt/WorkBuddy/chrome-sandbox is not mode 0755." >&2
   exit 1
 fi
 
@@ -202,6 +202,8 @@ if [ -r /etc/os-release ]; then
   PRETTY_NAME="$(. /etc/os-release && printf '%s' "${PRETTY_NAME:-unknown}")"
 fi
 printf -- '- Linux distribution, %s, /etc/os-release\n' "$PRETTY_NAME" >> "$TMP"
+printf -- '- MCP output display cap, %s tokens, MAX_MCP_OUTPUT_TOKENS\n' \
+  "${MAX_MCP_OUTPUT_TOKENS:-20000}" >> "$TMP"
 record_cmd "shell" yes bash --version
 record_cmd "coreutils/env" yes /usr/bin/env --version
 record_cmd "coreutils/install" yes install --version
@@ -322,7 +324,7 @@ pdfplumber_version="$("$venv_python" -c 'import importlib.metadata; print(import
 if [ -n "$pdfplumber_version" ]; then
   printf -- '- pdfplumber, %s, %s\n' "$pdfplumber_version" "$venv_python" >> "$TMP"
 else
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: pdfplumber is missing in the Python venv." >&2
+  log "ERROR: pdfplumber is missing in the Python venv." >&2
   exit 1
 fi
 record_dpkg "poppler-utils" "poppler-utils"
@@ -374,7 +376,7 @@ sheetagent_server=/opt/WorkBuddy/resources/app.asar.unpacked/resources/plugins/w
 if grep -Fq 'WORKBUDDY_SHEETAGENT_DEDUPE' "$sheetagent_server"; then
   printf -- '- SheetAgent dedupe patch, applied, %s\n' "$sheetagent_server" >> "$TMP"
 else
-  echo "$(date +'%0Y-%m-%d %0R:%0S'): ERROR: SheetAgent dedupe patch marker is missing from '$sheetagent_server'." >&2
+  log "ERROR: SheetAgent dedupe patch marker is missing from '$sheetagent_server'." >&2
   exit 1
 fi
 record_path "SheetAgent dedupe regression test" \
@@ -411,4 +413,4 @@ mv "$TMP" "$OUT"
 chmod 0644 "$OUT"
 trap - EXIT
 
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Wrote '$OUT'."
+log "Wrote '$OUT'."

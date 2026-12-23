@@ -11,15 +11,12 @@
 #   node   -> a curated bin directory with node/npm/npx/corepack only
 #             (linking it to /usr/bin would also expose /usr/bin/python)
 # The script is idempotent and is also called from start_session.sh.
-set -o pipefail
-set -o errtrace
-set -o nounset
-set -o errexit
+COMMON_SH="${WORKBUDDY_COMMON_SH:-/usr/local/libexec/workbuddy-build/common.sh}"
+[ -f "$COMMON_SH" ] || { echo "FAIL: shared common.sh not found at $COMMON_SH" >&2; exit 1; }
+# shellcheck source=/dev/null
+source "$COMMON_SH"
 
-[ "$(id -u)" -eq 0 ] || {
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): ERROR: use_system_runtimes.sh must run as root." >&2
-  exit 1
-}
+[ "$(id -u)" -eq 0 ] || fail "use_system_runtimes.sh must run as root."
 
 ensure_link() {
   local target="$1" link="$2"
@@ -43,7 +40,7 @@ NODE_GLOBAL="${NPM_CONFIG_PREFIX:-/home/user/nodeenv}"
 RECOMMENDED_PYTHON="3.13.12"
 RECOMMENDED_NODE="22.12.0"
 
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Using system Python $PYTHON_VERSION and Node $NODE_VERSION for WorkBuddy."
+log "Using system Python $PYTHON_VERSION and Node $NODE_VERSION for WorkBuddy."
 
 # Python: the *whole* runtime root must be the venv.
 # Linking only its bin directory would hide pyvenv.cfg from CPython.
@@ -113,7 +110,7 @@ done
 # Keep the real environment at $VENV so downstream images can add packages
 # there, and make WorkBuddy's managed path a symlink to it.
 if [ ! -x "$VENV/bin/python3" ] || ! "$VENV/bin/python3" -c 'import pip' >/dev/null 2>&1; then
-  echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Creating $VENV."
+  log "Creating $VENV."
   rm -rf "$VENV"
   python3 -m venv "$VENV"
 fi
@@ -142,8 +139,8 @@ SHIM_HARNESS="/opt/WorkBuddy/resources/app.asar.unpacked/node_modules/@genie/age
 for file in node-brokered-fs-shim.cjs broker-ipc-client.cjs; do
   if [ -f "$SHIM_HARNESS/$file" ] && [ ! -f "$SHIM_ACTIVE/$file" ]; then
     install -m 0644 "$SHIM_HARNESS/$file" "$SHIM_ACTIVE/$file"
-    echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Installed missing broker shim file $file."
+    log "Installed missing broker shim file $file."
   fi
 done
 
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): WorkBuddy runtime preparation complete."
+log "WorkBuddy runtime preparation complete."

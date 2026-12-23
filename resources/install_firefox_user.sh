@@ -1,12 +1,12 @@
 #!/bin/bash -
 
 # Turn on strict error handling, so that the script fails as soon as something goes wrong.
-set -o pipefail  # trace ERR through pipes
-set -o errtrace  # trace ERR through 'time command' and other functions
-set -o nounset   # set -u : exit the script if you try to use an uninitialized variable
-set -o errexit   # set -e : exit the script if any statement returns a non-true return value
+COMMON_SH="${WORKBUDDY_COMMON_SH:-/usr/local/libexec/workbuddy-build/common.sh}"
+[ -f "$COMMON_SH" ] || { echo "FAIL: shared common.sh not found at $COMMON_SH" >&2; exit 1; }
+# shellcheck source=/dev/null
+source "$COMMON_SH"
 
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): We set up Firefox so that it does not bother us with dialogs."
+log "We set up Firefox so that it does not bother us with dialogs."
 
 # Define variables
 export HOME="${HOME:-/home/user}"
@@ -17,14 +17,14 @@ PROFILE_PATH="$FIREFOX_DIR/$PROFILE_NAME"
 PROFILES_INI="$FIREFOX_DIR/profiles.ini"
 INSTALLS_INI="$FIREFOX_DIR/installs.ini"
 
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): We use base path FIREFOX_DIR='$FIREFOX_DIR' and PROFILE_PATH='$PROFILE_PATH', which we will create now."
+log "We use base path FIREFOX_DIR='$FIREFOX_DIR' and PROFILE_PATH='$PROFILE_PATH', which we will create now."
 
 # Create the main firefox directory if it doesn't exist
 mkdir -p "$FIREFOX_DIR"
 # Create the specific profile directory
 mkdir -p "$PROFILE_PATH"
 
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now we write the PROFILES_INI='$PROFILES_INI'."
+log "Now we write the PROFILES_INI='$PROFILES_INI'."
 # Create profiles.ini to recognize the new profile
 # This tells Firefox where to find the profile data
 cat > "$PROFILES_INI" <<EOF
@@ -43,7 +43,7 @@ Default=$PROFILE_NAME
 Locked=1
 EOF
 
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now we write the INSTALLS_INI='$INSTALLS_INI'."
+log "Now we write the INSTALLS_INI='$INSTALLS_INI'."
 # Create installs.ini to recognize the new profile
 # This tells Firefox where to find the profile data
 cat > "$INSTALLS_INI" <<EOF
@@ -52,7 +52,7 @@ Default=$PROFILE_NAME
 Locked=1
 EOF
 
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Now we write the user.js file '$PROFILE_PATH/user.js'."
+log "Now we write the user.js file '$PROFILE_PATH/user.js'."
 # Write the user.js file to disable Welcome and Translation dialogs
 # user.js is read at startup and overrides default preferences
 cat > "$PROFILE_PATH/user.js" <<'EOF'
@@ -148,5 +148,5 @@ user_pref("privacy.clearSiteData.formdata", true);
 user_pref("privacy.clearSiteData.historyFormDataAndDownloads", true);
 EOF
 
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Firefox ESR profile configured successfully at: '$PROFILE_PATH'."
-echo "$(date +'%0Y-%0m-%0d %0R:%0S'): Done setting up Firefox so that it does not bother us with dialogs."
+log "Firefox ESR profile configured successfully at: '$PROFILE_PATH'."
+log "Done setting up Firefox so that it does not bother us with dialogs."
