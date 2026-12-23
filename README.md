@@ -737,7 +737,8 @@ A derived image can override `WORKBUDDY_PATCHES_DIR` to point at its own patch a
 
 `common.sh` is meant to be sourced at the top of a build script, a Dockerfile `RUN` step, a runtime launcher, or a verification script.
 It enables strict Bash mode (`pipefail`, `errtrace`, `nounset`, `errexit`) and provides the standard helpers `ts` for a canonical timestamp, `log` for dated status output, and `fail` for dated error output followed by `exit 1`.
-It also provides `venv_site`, which resolves the `purelib` directory of the active `${VIRTUAL_ENV}` and fails fast if that venv is missing, `require_writable`, which checks that a target file exists and is writable under the current permissions, `assert_missing`, which fails fast if any of the given paths exists as a file or symlink, and `github_proxy_url`, which prepends `${GITHUB_PROXY:-}` to a URL.
+It also provides `venv_site`, which resolves the `purelib` directory of the active `${VIRTUAL_ENV}` and fails fast if that venv is missing, `require_writable`, which checks that a target file exists and is writable under the current permissions, `assert_missing`, which fails fast if any of the given paths exists as a file or symlink, `github_proxy_url`, which prepends `${GITHUB_PROXY:-}` to a URL, and `git_clone`, which clones a GitHub repository with shallow depth, proxy fallback and post-clone verification.
+`venv_site` accepts an optional interpreter path as its argument, defaulting to `${VIRTUAL_ENV}/bin/python3`, so callers that use a different interpreter can obtain its site directory too.
 Finally, it provides the step-reporting helpers `print_summary`, `on_err`, `run_step`, and `skip_step`, which share the `CURRENT_STEP`, `PASSED_STEPS`, and `SKIPPED_STEPS` state of the build and inner verifiers.
 A script uses it like this:
 
@@ -749,6 +750,15 @@ log "Starting step."
 require_writable "$TARGET"
 assert_missing "$TARGET_NEW"
 ```
+
+`git_clone URL [TARGET] [--branch BRANCH] [--expect REL_PATH ...] [--label LABEL]` always clones with `--depth 1` and writes to an explicit target directory.
+When `TARGET` is omitted, the helper derives it from the last path segment of `URL` after stripping a trailing `.git` suffix.
+The caller must pass the bare upstream GitHub URL; `git_clone` itself calls `github_proxy_url` when `GITHUB_PROXY` is non-empty.
+It tries the proxied URL first, then falls back to the direct URL if the proxy attempt fails or produces an incomplete tree.
+Non-GitHub URLs are cloned directly without a proxy prefix, and an empty `GITHUB_PROXY` causes a single direct attempt.
+Between attempts the helper removes only a target directory that it created, and it fails fast if the target already exists before the first attempt.
+After each attempt it verifies that `TARGET/.git` exists and that every `--expect` path is a non-empty file.
+It sets `GIT_TERMINAL_PROMPT=0` and low-speed limits so a stalled proxy does not hang the build, and it logs every attempt and the final result through `log` and `fail`.
 
 Both this image's Dockerfile and the derived `workbuddy_cs` Dockerfile set `SHELL ["/bin/bash", "-c"]` and source `/usr/local/libexec/workbuddy-build/common.sh` at the start of every `RUN` step.
 They call `log` for dated progress messages and `assert_missing` before installing drop-in replacements, instead of duplicating those helpers inline.
