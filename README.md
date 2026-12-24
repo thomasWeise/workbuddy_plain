@@ -537,7 +537,8 @@ All image `ENV` declarations are at the top of the Dockerfile.
 `GDK_PIXBUF_MODULEDIR` is detected at runtime.
 The shared workspace roots are declared once as `WORKBUDDY_WORKSPACE_ROOTS=/workspace:/home/user/WorkBuddy`.
 Derived images and their MCP servers read this variable instead of repeating the root list.
-Build-only values such as `WORKBUDDY_PATCHES_DIR` are declared as `ARG`, not `ENV`, so they never reach the session.
+Build-only values such as `WORKBUDDY_PATCHES_DIR` are declared as `ARG`, not `ENV`, so they never become part of the runtime image.
+BuildKit still exports `ARG` values into the environment of a `RUN` step, so `start_session.sh` additionally drops `WORKBUDDY_PATCHES_DIR` with `env -u` before launching the dbus session.
 
 *b) Security implication.*
 Build and runtime see the same declared settings.
@@ -738,8 +739,8 @@ We bake two shared build helpers into the `workbuddy_plain` image so that this i
 They are `common.sh` and `patch.sh`.
 Both are copied into `/usr/local/libexec/workbuddy-build/` rather than bind-mounted, so derived images inherit them without duplicating the files.
 The image declares `WORKBUDDY_COMMON_SH=/usr/local/libexec/workbuddy-build/common.sh` and `WORKBUDDY_PATCH_SH=/usr/local/libexec/workbuddy-build/patch.sh`.
-Patch assets must not be baked into the image.
-They should be bind-mounted at `/tmp/resources/patches` for the duration of the build and are gone once the build step commits.
+Patch assets are deliberately not baked into the image.
+They are bind-mounted at `/tmp/resources/patches` for the duration of the build and are gone once the build step commits.
 `WORKBUDDY_PATCHES_DIR` is a build `ARG` defaulting to `/tmp/resources/patches`, so it never becomes part of the runtime environment.
 A derived image declares its own `WORKBUDDY_PATCHES_DIR` pointing at its own bind-mounted patch assets.
 
@@ -773,7 +774,8 @@ They call `log` for dated progress messages and `assert_missing` before installi
 `patch.sh` itself sources `common.sh` as well, so `log`, `fail`, and strict mode have a single definition across the build.
 The runtime scripts (`start_session.sh`, `start_workbuddy.sh`, `use_system_runtimes.sh`, `filesystem_watchdog.sh`), the installer and deduplication scripts, and the verification scripts all source `common.sh` too, so strict mode and `log` are defined once for the entire image.
 `start_session.sh` forwards only `WORKBUDDY_COMMON_SH` through `setpriv` into the session environment so inner runtime scripts can resolve the shared helper.
-`WORKBUDDY_PATCH_SH` and `WORKBUDDY_PATCHES_DIR` are intentionally not forwarded, because patching happens only during the image build and never inside the dbus session.
+It removes `WORKBUDDY_PATCHES_DIR` with `env -u`, because patching happens only during the image build and never inside the dbus session: BuildKit exports the `ARG` into every `RUN` step, so without the explicit removal the build-time verification session would inherit it.
+`WORKBUDDY_PATCH_SH` is not listed in that forwarding block but remains available as an image `ENV`, which the inner verifier uses to exercise the baked helper.
 The verifiers unify their logging and step reporting through `common.sh` while keeping their own failure handling; they call `unset -f fail` after sourcing so that sourced test modules retain their original `fail` semantics.
 
 `patch.sh` applies exactly one exact-string or regex replacement to one target file and verifies the result byte-for-byte.

@@ -61,7 +61,9 @@ COPY --chmod=0755 resources/patch.sh /usr/local/libexec/workbuddy-build/patch.sh
 COPY --chmod=0644 resources/common.sh /usr/local/libexec/workbuddy-build/common.sh
 ENV WORKBUDDY_PATCH_SH=/usr/local/libexec/workbuddy-build/patch.sh
 ENV WORKBUDDY_COMMON_SH=/usr/local/libexec/workbuddy-build/common.sh
-# A build ARG never becomes part of the runtime environment.
+# A build ARG never becomes part of the runtime image, but BuildKit exports it
+# into the environment of every RUN step. start_session.sh therefore removes
+# WORKBUDDY_PATCHES_DIR explicitly before launching the dbus session.
 ARG WORKBUDDY_PATCHES_DIR=/tmp/resources/patches
 
 # A single bind mount of resources/ replaces the individual file mounts.
