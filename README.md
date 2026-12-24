@@ -738,9 +738,8 @@ We bake two shared build helpers into the `workbuddy_plain` image so that this i
 They are `common.sh` and `patch.sh`.
 Both are copied into `/usr/local/libexec/workbuddy-build/` rather than bind-mounted, so derived images inherit them without duplicating the files.
 The image declares `WORKBUDDY_COMMON_SH=/usr/local/libexec/workbuddy-build/common.sh` and `WORKBUDDY_PATCH_SH=/usr/local/libexec/workbuddy-build/patch.sh`.
-
-Patch assets should deliberately not be baked into the image.
-They are bind-mounted at `/tmp/resources/patches` for the duration of the build and are gone once the build step commits.
+Patch assets must not be baked into the image.
+They should be bind-mounted at `/tmp/resources/patches` for the duration of the build and are gone once the build step commits.
 `WORKBUDDY_PATCHES_DIR` is a build `ARG` defaulting to `/tmp/resources/patches`, so it never becomes part of the runtime environment.
 A derived image declares its own `WORKBUDDY_PATCHES_DIR` pointing at its own bind-mounted patch assets.
 
@@ -795,8 +794,7 @@ The optional flags are:
 `--replacement-is-regex` enables regex backreferences such as `\g<indent>` in the replacement and requires `--anchor-is-regex`.
 `--regex-dotall` enables `re.DOTALL` when compiling the regex anchor.
 `--expected-count N` requires the anchor to occur exactly `N` times, with a default of `1`.
-`--marker MARKER` makes reruns authoritative: a present marker means the patch is already applied, even if the anchor is still in the file.
-Without a marker, a missing anchor together with a present replacement text has the same effect.
+`--marker MARKER` lets a rerun recognize an already-applied patch when the anchor is gone but the marker is present.
 `--label LABEL` sets the name used in log messages, defaulting to the target's basename.
 `-h` or `--help` prints the usage summary.
 `patch.sh` needs only `python3` and `bash`, and `common.sh` needs only `bash` and `date`, so no extra packages are required.
@@ -819,8 +817,7 @@ A typical call, taken from `fix_sheetagent_mcp.sh`, looks like this, where `ANCH
 `common.sh` is also sourced by runtime and verification scripts, but it only defines shell functions and strict mode; it does not alter capabilities, approval rules, or sandbox policy.
 `patch.sh` requires absolute paths, checks that the target exists and is writable, rejects relative or missing paths, and writes only to the single target passed by the caller.
 It fails fast when the anchor count differs from `--expected-count`, when a regex is invalid, or when the post-write byte check fails.
-A present marker short-circuits the patcher before the anchor count is consulted, which makes insertion patches idempotent instead of silently corrupting files.
-An absent anchor together with a present replacement text has the same effect when no marker is used.
+If the anchor is absent and either `--marker` or the replacement text is present, the patch is reported as already applied, which makes reruns idempotent instead of silently corrupting files.
 The helpers do not change the session's capabilities, approval rules, or sandbox policy.
 
 *c) Why we do it and what the advantages are.*

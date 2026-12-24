@@ -278,7 +278,7 @@ make_file "$A" 'alpha\.'
 make_file "$R" '/* MARKER_X */'
 make_file "$T" '/* MARKER_X */'
 expect_output "already applied via marker, anchor absent" \
-  'patch already applied (marker present)' \
+  'patch already applied' \
   "$T" "$A" "$R" --omit-trailing-newline --marker MARKER_X
 
 # ---------------------------------------------------------------------------
@@ -334,7 +334,11 @@ expect_fail "invalid anchor regex" \
   "$T" "$A" "$R" --omit-trailing-newline --anchor-is-regex
 
 # ---------------------------------------------------------------------------
-# The authoritative-marker path: an insertion patch whose anchor survives.
+# Insertion patches keep their anchor, so the marker is present while the
+# anchor count is still one. The patcher must still apply in that case: cs
+# markers are often shared with the original source or with earlier patches on
+# the same target, so a marker alone must never short-circuit the anchor count.
+# A rerun therefore re-applies, which is the documented limitation guarded here.
 # ---------------------------------------------------------------------------
 make_file "$A" 'def build():'
 make_file "$R" '/* INS_HELPER */
@@ -355,15 +359,14 @@ if [ "$(grep -c 'INS_HELPER' "$T")" -eq 1 ] \
 else
   note_fail "insertion produced an unexpected file"
 fi
-expect_output "insertion patch rerun is a no-op" \
-  'patch already applied (marker present)' \
+expect_ok "marker present and anchor present still applies" \
   "$T" "$A" "$R" --omit-trailing-newline --marker INS_HELPER
 CASES=$((CASES + 1))
-if [ "$(grep -c 'INS_HELPER' "$T")" -eq 1 ] \
-    && [ "$(grep -c 'def helper():' "$T")" -eq 1 ]; then
-  note_ok "rerun did not duplicate the inserted block"
+if [ "$(grep -c 'INS_HELPER' "$T")" -eq 2 ] \
+    && [ "$(grep -c 'def helper():' "$T")" -eq 2 ]; then
+  note_ok "insertion rerun re-applied while the anchor survived"
 else
-  note_fail "rerun duplicated the inserted block"
+  note_fail "insertion rerun did not follow the anchor count"
 fi
 
 # ---------------------------------------------------------------------------

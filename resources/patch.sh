@@ -10,7 +10,6 @@
 # newline when the file has none.
 # For regex anchors, trailing newlines are stripped without adding one, because
 # regex patterns use \n escapes and must never gain a literal trailing newline.
-# A --marker makes reruns authoritative even when the anchor survives.
 # New sentences in comments start on new lines.
 
 COMMON_SH="${WORKBUDDY_COMMON_SH:-$(dirname "$0")/common.sh}"
@@ -210,14 +209,7 @@ def main() -> None:
         pattern = None
         found = source.count(anchor)
 
-    marker_present = marker is not None and marker in source
-    already = marker_present or replacement in source
-    # A caller-supplied marker is authoritative: insertion patches can leave
-    # their anchor in place, so an anchor count alone cannot detect a rerun.
-    if marker_present:
-        ok(f"{label}: patch already applied (marker present)")
-        return
-
+    already = (marker is not None and marker in source) or replacement in source
     if found == 0 and already:
         ok(f"{label}: patch already applied")
         return
