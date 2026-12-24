@@ -192,6 +192,30 @@ if [ -e /opt/WorkBuddy/chrome-sandbox ] && \
   exit 1
 fi
 
+# The shared build helpers stay in the image; patch assets are build-time only.
+for helper in /usr/local/libexec/workbuddy-build/patch.sh \
+              /usr/local/libexec/workbuddy-build/common.sh; do
+  if [ ! -r "$helper" ]; then
+    log "ERROR: critical build helper '$helper' is missing or unreadable." >&2
+    exit 1
+  fi
+done
+if [ -e /usr/local/libexec/workbuddy-build/patches ] || \
+   [ -L /usr/local/libexec/workbuddy-build/patches ]; then
+  log "ERROR: patch assets must not be baked into the image." >&2
+  exit 1
+fi
+if [ -z "${WORKBUDDY_WORKSPACE_ROOTS:-}" ]; then
+  log "ERROR: WORKBUDDY_WORKSPACE_ROOTS is not set." >&2
+  exit 1
+fi
+case "$WORKBUDDY_WORKSPACE_ROOTS" in
+  *"\${"*)
+    log "ERROR: WORKBUDDY_WORKSPACE_ROOTS contains an unexpanded variable." >&2
+    exit 1
+    ;;
+esac
+
 # ---------------------------------------------------------------------------
 # System
 # ---------------------------------------------------------------------------
@@ -212,6 +236,12 @@ record_cmd "diffutils" yes diff --version
 record_cmd "patch" yes patch --version
 record_dpkg "coreutils" "coreutils"
 record_dpkg "diffutils" "diffutils"
+record_path "shared patch.sh build helper" \
+  /usr/local/libexec/workbuddy-build/patch.sh
+record_path "shared common.sh build helper" \
+  /usr/local/libexec/workbuddy-build/common.sh
+printf -- '- Workspace roots, %s, WORKBUDDY_WORKSPACE_ROOTS\n' \
+  "$WORKBUDDY_WORKSPACE_ROOTS" >> "$TMP"
 
 # ---------------------------------------------------------------------------
 # Archive tools

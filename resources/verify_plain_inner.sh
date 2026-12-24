@@ -66,6 +66,22 @@ check_identity() {
   echo "OK: identity and session environment"
 }
 
+check_workspace_roots() {
+  local roots="${WORKBUDDY_WORKSPACE_ROOTS:-}"
+  local root old_ifs="$IFS"
+  [ -n "$roots" ] || { echo "FAIL: WORKBUDDY_WORKSPACE_ROOTS is unset"; return 1; }
+  IFS=':'
+  for root in $roots; do
+    [ -n "$root" ] && [ -d "$root" ] && [ -w "$root" ] || {
+      echo "FAIL: workspace root '$root' is missing or not writable"
+      IFS="$old_ifs"
+      return 1
+    }
+  done
+  IFS="$old_ifs"
+  echo "OK: workspace roots are present and writable: $roots"
+}
+
 check_sandbox_environment() {
   [ "${ENABLE_LINUX_SANDBOX_CLI:-}" = "1" ] || {
     echo "FAIL: ENABLE_LINUX_SANDBOX_CLI is not 1"
@@ -576,6 +592,60 @@ test_patch() {
   patch -p0 -o patched.txt f.txt < change.diff >/dev/null || { echo "FAIL: patch"; return 1; }
   grep -q '^two$' patched.txt || { echo "FAIL: patched output"; return 1; }
   echo "OK: diff and patch"
+}
+
+check_build_only_artifacts() {
+  local dir=/usr/local/libexec/workbuddy-build
+  local baked="${dir}/patches"
+  local dangling
+  [ -n "${WORKBUDDY_COMMON_SH:-}" ] && [ -r "$WORKBUDDY_COMMON_SH" ] || {
+    echo "FAIL: WORKBUDDY_COMMON_SH does not resolve to a readable file"
+    return 1
+  }
+  [ -n "${WORKBUDDY_PATCH_SH:-}" ] && [ -x "$WORKBUDDY_PATCH_SH" ] || {
+    echo "FAIL: WORKBUDDY_PATCH_SH does not resolve to an executable file"
+    return 1
+  }
+  [ -z "${WORKBUDDY_PATCHES_DIR:-}" ] || {
+    echo "FAIL: build-only WORKBUDDY_PATCHES_DIR leaked into the session"
+    return 1
+  }
+  [ ! -e "$baked" ] && [ ! -L "$baked" ] || {
+    echo "FAIL: patch assets were baked into the image at $baked"
+    return 1
+  }
+  dangling="$(find /tmp -maxdepth 1 -xtype l -printf '%p -> %l\n' 2>/dev/null \
+    | grep -F '/tmp/resources/' || true)"
+  [ -z "$dangling" ] || {
+    echo "FAIL: dangling build-time /tmp symlinks remain: $dangling"
+    return 1
+  }
+  echo "OK: build-only assets, build ARG and /tmp resource links are absent"
+}
+
+test_patch_sh_build_helper() {
+  local dir="$WORK/patch_sh"
+  local target anchor replacement marker='WORKBUDDY_PATCH_SH_TEST'
+  mkdir -p "$dir" || return 1
+  target="${dir}/target.txt"
+  anchor="${dir}/anchor.txt"
+  replacement="${dir}/replacement.txt"
+  printf 'alpha\n' > "$target" || return 1
+  printf 'alpha\n' > "$anchor" || return 1
+  printf '/* %s */\nbeta\n' "$marker" > "$replacement" || return 1
+  [ -n "${WORKBUDDY_PATCH_SH:-}" ] || { echo "FAIL: WORKBUDDY_PATCH_SH is unset"; return 1; }
+  /bin/bash "$WORKBUDDY_PATCH_SH" "$target" "$anchor" "$replacement" \
+    --include-trailing-newline --marker "$marker" \
+    --label 'patch.sh smoke test' >/dev/null || { echo "FAIL: patch.sh apply"; return 1; }
+  grep -Fq "$marker" "$target" || { echo "FAIL: patch.sh marker missing"; return 1; }
+  /bin/bash "$WORKBUDDY_PATCH_SH" "$target" "$anchor" "$replacement" \
+    --include-trailing-newline --marker "$marker" \
+    --label 'patch.sh rerun' >/dev/null || { echo "FAIL: patch.sh rerun"; return 1; }
+  [ "$(grep -c -F "$marker" "$target")" -eq 1 ] || {
+    echo "FAIL: patch.sh rerun duplicated the marker"
+    return 1
+  }
+  echo "OK: patch.sh works with build-independent assets and is idempotent"
 }
 
 test_node_npm() {
@@ -1322,6 +1392,8 @@ log "===== Inner user-space verification ====="
 dump_environment
 
 run_step "inner_environment" check_identity
+run_step "build_only_artifacts" check_build_only_artifacts
+run_step "workspace_roots" check_workspace_roots
 run_step "sandbox_environment" check_sandbox_environment
 run_step "mcp_output_cap" check_mcp_output_cap
 run_step "no_capabilities" check_no_capabilities
@@ -1348,6 +1420,7 @@ run_step "jq_ripgrep_functional" test_jq_ripgrep
 run_step "archive_tools_functional" test_archive_tools
 run_step "safe_archive_wrappers" test_safe_archive_wrappers
 run_step "patch_functional" test_patch
+run_step "patch_sh_build_helper" test_patch_sh_build_helper
 run_step "node_npm_functional" test_node_npm
 run_step "rsvg_functional" test_rsvg
 run_step "pdf_cli_functional" test_pdf_cli

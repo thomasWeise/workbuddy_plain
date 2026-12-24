@@ -535,6 +535,9 @@ All image `ENV` declarations are at the top of the Dockerfile.
 `start_session.sh` uses `${VAR:-default}` for image-provided variables.
 `HOME`, `USER`, `LOGNAME`, and `SHELL` remain fixed to the session user.
 `GDK_PIXBUF_MODULEDIR` is detected at runtime.
+The shared workspace roots are declared once as `WORKBUDDY_WORKSPACE_ROOTS=/workspace:/home/user/WorkBuddy`.
+Derived images and their MCP servers read this variable instead of repeating the root list.
+Build-only values such as `WORKBUDDY_PATCHES_DIR` are declared as `ARG`, not `ENV`, so they never reach the session.
 
 *b) Security implication.*
 Build and runtime see the same declared settings.
@@ -543,6 +546,7 @@ The session user identity cannot be inherited from root by mistake.
 
 *c) Why we do it and what the advantages are.*
 Central declarations reduce configuration drift.
+One workspace-root declaration removes the drift risk between an MCP configuration and its verifiers.
 Defaults keep the script usable when a value is missing.
 Runtime detection avoids pinning package-versioned paths.
 
@@ -550,6 +554,7 @@ Runtime detection avoids pinning package-versioned paths.
 ### 5.12. Build-time and post-build verification guard regressions (low)
 *a) What we do.*
 The Docker build verifies commands, packages, paths, modes, capabilities, environment markers, runtime aliases, venv tooling, npm prefix, and version reporting.
+It also runs `patch_sh_tests.sh`, which covers every control-flow branch of the shared patcher, and asserts that only the two shared helpers are baked into the image.
 It also runs the `workbuddy-sheetagent` deduplication regression against the patched plugin.
 The GitHub Actions workflow repeats verification in a fresh container.
 
@@ -732,8 +737,12 @@ These observations are compatibility notes rather than functional failures.
 We bake two shared build helpers into the `workbuddy_plain` image so that this image and every derived image can use them during their own builds.
 They are `common.sh` and `patch.sh`.
 Both are copied into `/usr/local/libexec/workbuddy-build/` rather than bind-mounted, so derived images inherit them without duplicating the files.
-The image declares `WORKBUDDY_COMMON_SH=/usr/local/libexec/workbuddy-build/common.sh`, `WORKBUDDY_PATCH_SH=/usr/local/libexec/workbuddy-build/patch.sh`, and `WORKBUDDY_PATCHES_DIR=/usr/local/libexec/workbuddy-build/patches`.
-A derived image can override `WORKBUDDY_PATCHES_DIR` to point at its own patch assets.
+The image declares `WORKBUDDY_COMMON_SH=/usr/local/libexec/workbuddy-build/common.sh` and `WORKBUDDY_PATCH_SH=/usr/local/libexec/workbuddy-build/patch.sh`.
+
+Patch assets should deliberately not be baked into the image.
+They are bind-mounted at `/tmp/resources/patches` for the duration of the build and are gone once the build step commits.
+`WORKBUDDY_PATCHES_DIR` is a build `ARG` defaulting to `/tmp/resources/patches`, so it never becomes part of the runtime environment.
+A derived image declares its own `WORKBUDDY_PATCHES_DIR` pointing at its own bind-mounted patch assets.
 
 `common.sh` is meant to be sourced at the top of a build script, a Dockerfile `RUN` step, a runtime launcher, or a verification script.
 It enables strict Bash mode (`pipefail`, `errtrace`, `nounset`, `errexit`) and provides the standard helpers `ts` for a canonical timestamp, `log` for dated status output, and `fail` for dated error output followed by `exit 1`.
@@ -786,7 +795,8 @@ The optional flags are:
 `--replacement-is-regex` enables regex backreferences such as `\g<indent>` in the replacement and requires `--anchor-is-regex`.
 `--regex-dotall` enables `re.DOTALL` when compiling the regex anchor.
 `--expected-count N` requires the anchor to occur exactly `N` times, with a default of `1`.
-`--marker MARKER` lets a rerun recognize an already-applied patch when the anchor is gone but the marker is present.
+`--marker MARKER` makes reruns authoritative: a present marker means the patch is already applied, even if the anchor is still in the file.
+Without a marker, a missing anchor together with a present replacement text has the same effect.
 `--label LABEL` sets the name used in log messages, defaulting to the target's basename.
 `-h` or `--help` prints the usage summary.
 `patch.sh` needs only `python3` and `bash`, and `common.sh` needs only `bash` and `date`, so no extra packages are required.
@@ -809,13 +819,15 @@ A typical call, taken from `fix_sheetagent_mcp.sh`, looks like this, where `ANCH
 `common.sh` is also sourced by runtime and verification scripts, but it only defines shell functions and strict mode; it does not alter capabilities, approval rules, or sandbox policy.
 `patch.sh` requires absolute paths, checks that the target exists and is writable, rejects relative or missing paths, and writes only to the single target passed by the caller.
 It fails fast when the anchor count differs from `--expected-count`, when a regex is invalid, or when the post-write byte check fails.
-If the anchor is absent and either `--marker` or the replacement text is present, the patch is reported as already applied, which makes reruns idempotent instead of silently corrupting files.
+A present marker short-circuits the patcher before the anchor count is consulted, which makes insertion patches idempotent instead of silently corrupting files.
+An absent anchor together with a present replacement text has the same effect when no marker is used.
 The helpers do not change the session's capabilities, approval rules, or sandbox policy.
 
 *c) Why we do it and what the advantages are.*
 Previously, each build script embedded its own Python heredoc to edit installed files, which duplicated strict-mode setup, logging, and error handling across many scripts.
 Centralizing the mechanics in `common.sh` and `patch.sh` turns every patch into a small, explicit triple of absolute paths plus flags, with readable anchor and replacement text files that are easy to review.
 Keeping the helpers in the `workbuddy_plain` image means derived images inherit one implementation that can be improved in one place, instead of maintaining separate copies.
+Patch assets stay outside the image because nothing needs them after the build step has applied them.
 The patcher produces byte-identical results to the original in-place edits and is verified for idempotency, while making build failures explicit and auditable.
 
 

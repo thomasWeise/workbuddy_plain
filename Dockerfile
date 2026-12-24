@@ -32,6 +32,10 @@ ENV no_proxy="localhost,127.0.0.1,::1"
 # default (80000 characters) to 100000 tokens (400000 characters).
 ENV MAX_MCP_OUTPUT_TOKENS=100000
 
+# Shared workspace roots for derived images and their MCP servers.
+# The first root is the classic /workspace volume, the second is the agent workspace.
+ENV WORKBUDDY_WORKSPACE_ROOTS="/workspace:/home/user/WorkBuddy"
+
 # GUI and software rendering.
 ENV DISPLAY=:0
 ENV GDK_BACKEND=x11
@@ -51,12 +55,14 @@ COPY resources/mcp_tests/sheetagent.sh /usr/local/libexec/wb-tests/sheetagent.sh
 # Shared build helpers are baked into the plain image so that every derived
 # image inherits them during its own build without bind-mounting or duplicating
 # them. patch.sh needs only python3, and common.sh needs only bash and date.
+# Patch assets are build-time only.
+# They are bind-mounted at /tmp/resources/patches and never copied into the image.
 COPY --chmod=0755 resources/patch.sh /usr/local/libexec/workbuddy-build/patch.sh
 COPY --chmod=0644 resources/common.sh /usr/local/libexec/workbuddy-build/common.sh
-COPY --chmod=0644 resources/patches /usr/local/libexec/workbuddy-build/patches
 ENV WORKBUDDY_PATCH_SH=/usr/local/libexec/workbuddy-build/patch.sh
 ENV WORKBUDDY_COMMON_SH=/usr/local/libexec/workbuddy-build/common.sh
-ENV WORKBUDDY_PATCHES_DIR=/usr/local/libexec/workbuddy-build/patches
+# A build ARG never becomes part of the runtime environment.
+ARG WORKBUDDY_PATCHES_DIR=/tmp/resources/patches
 
 # A single bind mount of resources/ replaces the individual file mounts.
 # Compatibility symlinks preserve the /tmp/<name> paths used by the build
@@ -227,6 +233,9 @@ RUN --mount=type=bind,source=WorkBuddy.deb,target=/tmp/WorkBuddy.deb \
     cat /home/user/workbuddy_plain_versions.md &&\
     log "Verifying the built plain image." &&\
     /bin/bash /tmp/verify_plain_build.sh &&\
+    log "Now purging build-time resources and temp files." &&\
+    (find /tmp -mindepth 1 -maxdepth 1 -exec rm -rf {} + || true) &&\
+    (rm -rf /tmp/* || true) &&\
     log "All is done, we built the image workbuddy_plain."
 
 

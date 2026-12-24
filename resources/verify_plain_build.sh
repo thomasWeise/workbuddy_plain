@@ -91,6 +91,52 @@ check_no_bundled_pdf_cli() {
   done
 }
 
+check_workspace_roots() {
+  local roots="${WORKBUDDY_WORKSPACE_ROOTS:-}"
+  local root
+  [ -n "$roots" ] || { log "  WORKSPACE ROOTS FAIL: WORKBUDDY_WORKSPACE_ROOTS is unset"; return 1; }
+  case "$roots" in
+    *"\${"*) log "  WORKSPACE ROOTS FAIL: unexpanded variable in '$roots'"; return 1 ;;
+  esac
+  local old_ifs="$IFS"
+  IFS=':'
+  for root in $roots; do
+    [ -n "$root" ] || { log "  WORKSPACE ROOTS FAIL: empty root in '$roots'"; IFS="$old_ifs"; return 1; }
+    [ -d "$root" ] || {
+      log "  WORKSPACE ROOTS FAIL: '$root' is not a directory"
+      IFS="$old_ifs"
+      return 1
+    }
+    log "  WORKSPACE ROOTS OK: $root"
+  done
+  IFS="$old_ifs"
+}
+
+check_build_helpers() {
+  local dir=/usr/local/libexec/workbuddy-build
+  [ -x "${dir}/patch.sh" ] || {
+    log "  BUILD HELPER FAIL: ${dir}/patch.sh is not executable"
+    return 1
+  }
+  [ -r "${dir}/common.sh" ] || {
+    log "  BUILD HELPER FAIL: ${dir}/common.sh is not readable"
+    return 1
+  }
+  [ ! -e "${dir}/patches" ] && [ ! -L "${dir}/patches" ] || {
+    log "  BUILD HELPER FAIL: patch assets were baked into the image at ${dir}/patches"
+    return 1
+  }
+  [ -n "${WORKBUDDY_PATCH_SH:-}" ] || {
+    log "  BUILD HELPER FAIL: WORKBUDDY_PATCH_SH is unset"
+    return 1
+  }
+  [ -n "${WORKBUDDY_COMMON_SH:-}" ] || {
+    log "  BUILD HELPER FAIL: WORKBUDDY_COMMON_SH is unset"
+    return 1
+  }
+  log "  BUILD HELPER OK: only patch.sh and common.sh are baked; patch assets are build-time only"
+}
+
 dump_file() {
   local label="$1"
   local path="$2"
@@ -190,6 +236,10 @@ run_step "required_paths" check_paths \
 
 run_step "replacement_conflicts" check_no_bundled_pdf_cli
 
+run_step "build_helpers" check_build_helpers
+
+run_step "patch_sh_all_paths" /bin/bash /tmp/patch_sh_tests.sh
+
 run_step "privilege_modes" check_modes \
   /opt/WorkBuddy/chrome-sandbox 755
 
@@ -259,6 +309,8 @@ else
 fi
 log "STEP PASS: $CURRENT_STEP"
 PASSED_STEPS+=("$CURRENT_STEP")
+
+run_step "workspace_roots" check_workspace_roots
 
 CURRENT_STEP="capability_diagnostic"
 log "STEP START: $CURRENT_STEP"
