@@ -335,7 +335,8 @@ expect_fail "invalid anchor regex" \
 
 # ---------------------------------------------------------------------------
 # Insertion patches keep their anchor, so the marker is present while the
-# anchor count is still one. The patcher must still apply in that case: cs
+# anchor count is still one.
+# The patcher must still apply in that case: cs
 # markers are often shared with the original source or with earlier patches on
 # the same target, so a marker alone must never short-circuit the anchor count.
 # A rerun therefore re-applies, which is the documented limitation guarded here.

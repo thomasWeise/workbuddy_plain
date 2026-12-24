@@ -66,8 +66,9 @@ fi
 # Patching is build-time only, so only the shared runtime helper is forwarded.
 # BuildKit exports ARG values into the environment of every RUN step, so a
 # build-time verification of this session would otherwise see the build-only
-# patch directory. Drop it explicitly to keep build-only values out of the
-# dbus session, no matter how the image or the build was configured.
+# patch directory.
+# Drop it explicitly to keep build-only values out of the dbus session, no
+# matter how the image or the build was configured.
 log "Launching capability-free session with bwrap sandbox backend probe and executing '$inner'."
 exec setpriv \
   --reuid=user --regid=user --init-groups \
